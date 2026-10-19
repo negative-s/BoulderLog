@@ -1,0 +1,1591 @@
+{
+  "info": {
+    "_postman_id": "9f3c1d52-1a4e-4a21-9f0c-6a1b2c3d4e5f",
+    "name": "BoulderLog API",
+    "description": "Every endpoint of the BoulderLog REST API (lab 1), in runnable order.\n\nRun the whole collection with the \"BoulderLog Local\" environment selected: it creates a gym, a route and an ascent, exercises all 16 endpoints and the error cases, then deletes what it created so the database is left as seeded.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"server did not fail (no 5xx)\", function () {",
+          "    pm.expect(pm.response.code).to.be.below(500);",
+          "});",
+          "pm.test(\"responds with JSON unless it is a 204\", function () {",
+          "    if (pm.response.code !== 204) {",
+          "        pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"json\");",
+          "    }",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5243"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Gyms",
+      "description": "CRUD + LIST for the top of the hierarchy.",
+      "item": [
+        {
+          "name": "List gyms (paged)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"returns a page envelope\", () => {",
+                  "    pm.expect(body).to.have.property(\"items\");",
+                  "    pm.expect(body.page).to.eql(1);",
+                  "    pm.expect(body.pageSize).to.eql(3);",
+                  "    pm.expect(body.totalItems).to.be.at.least(5);",
+                  "    pm.expect(body.items.length).to.be.at.most(3);",
+                  "});",
+                  "pm.test(\"page carries navigation links\", () => {",
+                  "    const rels = body.links.map(l => l.rel);",
+                  "    pm.expect(rels).to.include.members([\"self\", \"first\", \"last\"]);",
+                  "});",
+                  "pm.test(\"every gym carries hypermedia\", () => {",
+                  "    body.items.forEach(g => pm.expect(g.links.map(l => l.rel)).to.include(\"self\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms?page=1&pageSize=3",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "3"
+                }
+              ]
+            },
+            "description": "Pagination and hypermedia on the collection resource."
+          }
+        },
+        {
+          "name": "List gyms filtered by city",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"only Vilnius gyms come back\", () => {",
+                  "    pm.expect(body.items.length).to.be.above(0);",
+                  "    body.items.forEach(g => pm.expect(g.city).to.eql(\"Vilnius\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms?city=Vilnius",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Vilnius"
+                }
+              ]
+            },
+            "description": "Filtering on a list endpoint."
+          }
+        },
+        {
+          "name": "Create gym",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Location header points at the new gym\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/gyms/\" + body.id);",
+                  "});",
+                  "pm.collectionVariables.set(\"gymId\", body.id);",
+                  "pm.environment.set(\"gymId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Testų Siena\",\n  \"city\": \"Panevėžys\",\n  \"address\": \"Laisvės a. 1, Panevėžys\",\n  \"description\": \"Postman kolekcijos sukurta salė.\",\n  \"openingHours\": \"I-V 10:00-22:00\",\n  \"imageUrl\": \"https://cdn.boulderlog.lt/gyms/testu-siena.jpg\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get gym by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"is the gym we created\", () => {",
+                  "    pm.expect(body.id).to.eql(Number(pm.environment.get(\"gymId\")));",
+                  "    pm.expect(body.city).to.eql(\"Panevėžys\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update gym",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"the change was stored\", () => {",
+                  "    pm.expect(pm.response.json().description).to.include(\"Atnaujinta\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Testų Siena\",\n  \"city\": \"Panevėžys\",\n  \"address\": \"Laisvės a. 1, Panevėžys\",\n  \"description\": \"Atnaujinta per Postman.\",\n  \"openingHours\": \"I-V 09:00-23:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Routes",
+      "description": "CRUD + LIST scoped to one gym.",
+      "item": [
+        {
+          "name": "List routes of a gym",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"routes belong to the gym in the URL\", () => {",
+                  "    pm.expect(body.items.length).to.be.above(0);",
+                  "    body.items.forEach(r => pm.expect(r.gymId).to.eql(Number(pm.environment.get(\"seedGymId\"))));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes?page=1&pageSize=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Scoping expressed through the URL: gym -> routes."
+          }
+        },
+        {
+          "name": "List routes filtered by grade and status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"filters are applied\", () => {",
+                  "    body.items.forEach(r => {",
+                  "        pm.expect(r.grade).to.be.at.least(5);",
+                  "        pm.expect(r.isActive).to.be.true;",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes?minGrade=5&isActive=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes"
+              ],
+              "query": [
+                {
+                  "key": "minGrade",
+                  "value": "5"
+                },
+                {
+                  "key": "isActive",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create route",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"route is created inside the gym from the URL\", () => {",
+                  "    pm.expect(body.gymId).to.eql(Number(pm.environment.get(\"gymId\")));",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/routes/\" + body.id);",
+                  "});",
+                  "pm.environment.set(\"routeId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Postman Trasa\",\n  \"grade\": 5,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Trasa sukurta testavimo metu.\",\n  \"setDate\": \"2025-10-01\",\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get route by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"carries links to its gym and its ascents\", () => {",
+                  "    const rels = pm.response.json().links.map(l => l.rel);",
+                  "    pm.expect(rels).to.include.members([\"self\", \"gym\", \"ascents\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update route (strip it)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"route is now stripped\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.isActive).to.be.false;",
+                  "    pm.expect(body.strippedDate).to.eql(\"2025-10-25\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"setterId\": 4,\n  \"name\": \"Postman Trasa\",\n  \"grade\": 6,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Trasa nuimta nuo sienos.\",\n  \"setDate\": \"2025-10-01\",\n  \"strippedDate\": \"2025-10-25\",\n  \"isActive\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Ascents",
+      "description": "CRUD + LIST scoped to one gym and route.",
+      "item": [
+        {
+          "name": "List ascents of a route (3-level)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"hierarchical endpoint spanning gym, route and ascent\", () => {",
+                  "    pm.expect(body.items.length).to.be.above(0);",
+                  "    body.items.forEach(a => {",
+                  "        pm.expect(a.gymId).to.eql(Number(pm.environment.get(\"seedGymId\")));",
+                  "        pm.expect(a.routeId).to.eql(Number(pm.environment.get(\"seedRouteId\")));",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes/{{seedRouteId}}/ascents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes",
+                "{{seedRouteId}}",
+                "ascents"
+              ]
+            },
+            "description": "The method required to span all three domain objects."
+          }
+        },
+        {
+          "name": "List ascents filtered by style",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"only flashes\", () => {",
+                  "    pm.response.json().items.forEach(a => pm.expect(a.style).to.eql(\"flash\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes/{{seedRouteId}}/ascents?style=flash",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes",
+                "{{seedRouteId}}",
+                "ascents"
+              ],
+              "query": [
+                {
+                  "key": "style",
+                  "value": "flash"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create ascent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"ascent is attached to the route from the URL\", () => {",
+                  "    pm.expect(body.routeId).to.eql(Number(pm.environment.get(\"routeId\")));",
+                  "    pm.expect(body.style).to.eql(\"top\");",
+                  "});",
+                  "pm.environment.set(\"ascentId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 4,\n  \"style\": \"top\",\n  \"date\": \"2025-10-05\",\n  \"personalGrade\": 6,\n  \"comment\": \"Raktinis judesys po ketvirto bandymo.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get ascent by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"links back to its route and climber\", () => {",
+                  "    const rels = pm.response.json().links.map(l => l.rel);",
+                  "    pm.expect(rels).to.include.members([\"self\", \"route\", \"climber\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents/{{ascentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents",
+                "{{ascentId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update ascent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"attempts were corrected\", () => {",
+                  "    pm.expect(pm.response.json().attempts).to.eql(7);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents/{{ascentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents",
+                "{{ascentId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 7,\n  \"style\": \"top\",\n  \"date\": \"2025-10-06\",\n  \"personalGrade\": 7,\n  \"comment\": \"Pataisyta: reikėjo septynių bandymų.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Composite resource",
+      "description": "Built from several entities.",
+      "item": [
+        {
+          "name": "Get climber profile (composite)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"combines user, ascents, routes and gyms\", () => {",
+                  "    pm.expect(body).to.have.property(\"username\");",
+                  "    pm.expect(body.stats.totalAscents).to.be.above(0);",
+                  "    pm.expect(body.stats).to.have.property(\"gradeDistribution\");",
+                  "    pm.expect(body.recentAscents.length).to.be.above(0);",
+                  "    pm.expect(body.recentAscents[0]).to.have.property(\"routeName\");",
+                  "    pm.expect(body.recentAscents[0]).to.have.property(\"gymName\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{seedUserId}}/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{seedUserId}}",
+                "profile"
+              ]
+            },
+            "description": "Resource assembled from more than two entities."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Error cases",
+      "description": "The status codes the API must return when things go wrong.",
+      "item": [
+        {
+          "name": "404 - gym does not exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"problem details body\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "999999"
+              ]
+            }
+          }
+        },
+        {
+          "name": "404 - non-numeric id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "abc"
+              ]
+            },
+            "description": "Route constraints keep a wrong type from reaching the controller."
+          }
+        },
+        {
+          "name": "404 - route exists but under another gym",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"the whole path is validated\", () => pm.expect(pm.response.json().detail).to.include(\"does not exist in gym\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/2/routes/{{seedRouteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "2",
+                "routes",
+                "{{seedRouteId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "404 - ascent under the wrong route",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes/2/ascents/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes",
+                "2",
+                "ascents",
+                "1"
+              ]
+            }
+          }
+        },
+        {
+          "name": "400 - empty gym payload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"names the invalid fields\", () => pm.expect(pm.response.json()).to.have.property(\"errors\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "400 - malformed JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ this is not json",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "400 - grade out of range",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Per sunki\",\n  \"grade\": 99,\n  \"sector\": \"Cave\",\n  \"holdColour\": \"black\",\n  \"setDate\": \"2025-10-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "400 - unknown ascent style",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 1,\n  \"style\": \"banana\",\n  \"date\": \"2025-10-05\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "400 - pageSize above the limit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms?pageSize=500",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ],
+              "query": [
+                {
+                  "key": "pageSize",
+                  "value": "500"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "200 - page past the end is empty, not an error",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"empty page, totals still reported\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.items).to.be.an(\"array\").that.is.empty;",
+                  "    pm.expect(body.totalItems).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms?page=999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "999"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "200 - huge page number does not crash",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"no overflow, just an empty page\", () => pm.expect(pm.response.json().items).to.be.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms?page=2000000000&pageSize=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "2000000000"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "Guards the integer overflow that used to answer 500."
+          }
+        },
+        {
+          "name": "409 - duplicate route name in the same gym",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes"
+              ]
+            },
+            "description": "Unique index on (gym_id, name) surfaces as a conflict, not a 500.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Postman Trasa\",\n  \"grade\": 5,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"setDate\": \"2025-10-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "422 - setter does not exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"explains the rule\", () => pm.expect(pm.response.json().detail).to.include(\"Setter\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"setterId\": 999999,\n  \"name\": \"Vaiduoklis\",\n  \"grade\": 5,\n  \"sector\": \"Slab\",\n  \"holdColour\": \"blue\",\n  \"setDate\": \"2025-10-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "422 - stripped before set",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Atbulai\",\n  \"grade\": 5,\n  \"sector\": \"Slab\",\n  \"holdColour\": \"blue\",\n  \"setDate\": \"2025-10-01\",\n  \"strippedDate\": \"2025-09-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "422 - a flash with more than one attempt",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"domain rule is explained\", () => pm.expect(pm.response.json().detail).to.include(\"flash\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 3,\n  \"style\": \"flash\",\n  \"date\": \"2025-10-05\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "422 - ascent before the route was set",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 1,\n  \"style\": \"flash\",\n  \"date\": \"2020-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "422 - climber does not exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 999999,\n  \"attempts\": 2,\n  \"style\": \"top\",\n  \"date\": \"2025-10-05\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Cleanup",
+      "description": "Removes everything this run created.",
+      "item": [
+        {
+          "name": "Delete ascent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 204\", () => pm.response.to.have.status(204));",
+                  "pm.test(\"no body on 204\", () => pm.expect(pm.response.text()).to.be.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents/{{ascentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents",
+                "{{ascentId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete route",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete gym",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}"
+              ]
+            },
+            "description": "Cascades to the gym's routes and their ascents."
+          }
+        },
+        {
+          "name": "Deleted gym is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
