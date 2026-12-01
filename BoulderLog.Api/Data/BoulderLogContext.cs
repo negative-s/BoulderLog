@@ -13,6 +13,7 @@ public class BoulderLogContext : DbContext
     public DbSet<ClimbingRoute> Routes => Set<ClimbingRoute>();
     public DbSet<Ascent> Ascents => Set<Ascent>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -55,6 +56,15 @@ public class BoulderLogContext : DbContext
             user.HasIndex(u => u.Username).IsUnique();
         });
 
+        modelBuilder.Entity<RefreshToken>(token =>
+        {
+            token.HasIndex(t => t.TokenHash).IsUnique();
+            token.HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         Seed(modelBuilder);
     }
 
@@ -62,12 +72,15 @@ public class BoulderLogContext : DbContext
     {
         var created = new DateTime(2024, 9, 1, 8, 0, 0, DateTimeKind.Utc);
 
+        // HasData needs fixed values, so these BCrypt hashes were generated once and pasted in.
+        // Passwords follow <username>Pass123! and are listed in README.md.
+
         modelBuilder.Entity<User>().HasData(
-            new User { Id = 1, Username = "marius.j", Email = "marius.jankauskas@boulderlog.lt", FullName = "Marius Jankauskas", Role = UserRole.Setter, CreatedAt = created },
-            new User { Id = 2, Username = "egle.p", Email = "egle.petraityte@boulderlog.lt", FullName = "Eglė Petraitytė", Role = UserRole.Climber, CreatedAt = created },
-            new User { Id = 3, Username = "tomas.u", Email = "tomas.urbonas@boulderlog.lt", FullName = "Tomas Urbonas", Role = UserRole.Climber, CreatedAt = created },
-            new User { Id = 4, Username = "ruta.s", Email = "ruta.sabaliauskaite@boulderlog.lt", FullName = "Rūta Sabaliauskaitė", Role = UserRole.Setter, CreatedAt = created },
-            new User { Id = 5, Username = "dovydas.k", Email = "dovydas.kazlauskas@boulderlog.lt", FullName = "Dovydas Kazlauskas", Role = UserRole.Admin, CreatedAt = created }
+            new User { Id = 1, Username = "marius.j", PasswordHash = "$2a$11$EDKlevGkNCOn3YSfwTU4keEP0LEISIb4MlE96DKooSJkbfpH07D8S", Email = "marius.jankauskas@boulderlog.lt", FullName = "Marius Jankauskas", Role = UserRole.Setter, CreatedAt = created },
+            new User { Id = 2, Username = "egle.p", PasswordHash = "$2a$11$lu9XtMwyVR8krc/.vQFSO.bOw1X4WbKryxkxQJerLpk8PSLhV/pzK", Email = "egle.petraityte@boulderlog.lt", FullName = "Eglė Petraitytė", Role = UserRole.Climber, CreatedAt = created },
+            new User { Id = 3, Username = "tomas.u", PasswordHash = "$2a$11$5GIDmpm7si7iiU5Jex7W0.aXrjRyKtrjGwZ6w6FZFcSiVWPr8Wzgq", Email = "tomas.urbonas@boulderlog.lt", FullName = "Tomas Urbonas", Role = UserRole.Climber, CreatedAt = created },
+            new User { Id = 4, Username = "ruta.s", PasswordHash = "$2a$11$7BeeozppDE8dB5tIn3mI4.fB1CFKibtCIb82a3JcuygjlbYVN137C", Email = "ruta.sabaliauskaite@boulderlog.lt", FullName = "Rūta Sabaliauskaitė", Role = UserRole.Setter, CreatedAt = created },
+            new User { Id = 5, Username = "dovydas.k", PasswordHash = "$2a$11$f9XEWprcQn7B8T7H7Qr1iuQKPRYJVDx64ykvLyLoIvLR8h/dTaeei", Email = "dovydas.kazlauskas@boulderlog.lt", FullName = "Dovydas Kazlauskas", Role = UserRole.Admin, CreatedAt = created }
         );
 
         modelBuilder.Entity<Gym>().HasData(

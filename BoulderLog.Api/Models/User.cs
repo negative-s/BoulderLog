@@ -2,9 +2,6 @@ using System.ComponentModel.DataAnnotations;
 
 namespace BoulderLog.Api.Models;
 
-/// <summary>
-/// Roles exist already so lab 2 can enforce them without a schema change.
-/// </summary>
 public enum UserRole
 {
     Climber,
@@ -24,6 +21,10 @@ public class User
 
     [MaxLength(100)]
     public string FullName { get; set; } = string.Empty;
+
+    /// <summary>BCrypt hash (salt and work factor are embedded in it). The raw password is never stored.</summary>
+    [MaxLength(100)]
+    public string PasswordHash { get; set; } = string.Empty;
 
     public UserRole Role { get; set; } = UserRole.Climber;
 

@@ -1,6 +1,7 @@
 using BoulderLog.Api.Data;
 using BoulderLog.Api.Dtos;
 using BoulderLog.Api.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,7 +20,9 @@ public class UsersController : ControllerBase
     }
 
     /// <summary>A climber's profile: the user, their ascent statistics and their latest sends.</summary>
+    [Authorize]
     [HttpGet("{id:int}/profile")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(UserProfileDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UserProfileDto>> GetProfile(int id)

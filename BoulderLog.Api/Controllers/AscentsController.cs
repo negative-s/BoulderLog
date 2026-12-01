@@ -1,6 +1,8 @@
+using BoulderLog.Api.Auth;
 using BoulderLog.Api.Data;
 using BoulderLog.Api.Dtos;
 using BoulderLog.Api.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -82,7 +84,9 @@ public class AscentsController : ControllerBase
         return row is null ? AscentNotFound(routeId, id) : Ok(ToDto(row));
     }
 
+    [Authorize]
     [HttpPost]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(AscentDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -104,7 +108,8 @@ public class AscentsController : ControllerBase
         var ascent = new Ascent
         {
             RouteId = routeId,
-            UserId = input.UserId!.Value,
+            // The climber is whoever is signed in - never a value from the request body.
+            UserId = TokenService.GetUserId(User),
             Attempts = input.Attempts!.Value,
             Style = input.Style!.Value,
             Date = input.Date!.Value,
@@ -119,7 +124,10 @@ public class AscentsController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { gymId, routeId, id = ascent.Id }, ToDto(created!));
     }
 
+    [Authorize]
     [HttpPut("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(AscentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -138,13 +146,17 @@ public class AscentsController : ControllerBase
             return AscentNotFound(routeId, id);
         }
 
+        if (!CanModify(ascent.UserId))
+        {
+            return this.ForbiddenProblem("Only the climber who logged this ascent or an admin can change it.");
+        }
+
         var invalid = await ValidateAsync(routeId, input);
         if (invalid is not null)
         {
             return invalid;
         }
 
-        ascent.UserId = input.UserId!.Value;
         ascent.Attempts = input.Attempts!.Value;
         ascent.Style = input.Style!.Value;
         ascent.Date = input.Date!.Value;
@@ -157,7 +169,10 @@ public class AscentsController : ControllerBase
         return Ok(ToDto(updated!));
     }
 
+    [Authorize]
     [HttpDelete("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int gymId, int routeId, int id)
@@ -172,6 +187,11 @@ public class AscentsController : ControllerBase
         if (ascent is null)
         {
             return AscentNotFound(routeId, id);
+        }
+
+        if (!CanModify(ascent.UserId))
+        {
+            return this.ForbiddenProblem("Only the climber who logged this ascent or an admin can delete it.");
         }
 
         _db.Ascents.Remove(ascent);
@@ -198,11 +218,6 @@ public class AscentsController : ControllerBase
 
     private async Task<ActionResult?> ValidateAsync(int routeId, AscentInputDto input)
     {
-        if (!await _db.Users.AnyAsync(u => u.Id == input.UserId))
-        {
-            return this.UnprocessableProblem($"User {input.UserId} does not exist.");
-        }
-
         var setDate = await _db.Routes.Where(r => r.Id == routeId).Select(r => r.SetDate).FirstAsync();
         if (input.Date < setDate)
         {
@@ -223,6 +238,9 @@ public class AscentsController : ControllerBase
 
         return null;
     }
+
+    /// <summary>Ownership check: being signed in does not let you touch someone else's ascent.</summary>
+    private bool CanModify(int ownerId) => User.IsInRole("Admin") || TokenService.GetUserId(User) == ownerId;
 
     private Task<AscentRow?> LoadRowAsync(int routeId, int ascentId) => _db.Ascents.AsNoTracking()
         .Where(a => a.Id == ascentId && a.RouteId == routeId)

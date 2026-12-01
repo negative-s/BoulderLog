@@ -1,6 +1,8 @@
+using BoulderLog.Api.Auth;
 using BoulderLog.Api.Data;
 using BoulderLog.Api.Dtos;
 using BoulderLog.Api.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -88,7 +90,10 @@ public class RoutesController : ControllerBase
         return row is null ? RouteNotFound(gymId, id) : Ok(ToDto(row));
     }
 
+    [Authorize(Roles = "Setter,Admin")]
     [HttpPost]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(RouteDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -110,7 +115,8 @@ public class RoutesController : ControllerBase
         var route = new ClimbingRoute
         {
             GymId = gymId,
-            SetterId = input.SetterId!.Value,
+            // The setter is whoever is signed in - never a value from the request body.
+            SetterId = TokenService.GetUserId(User),
             Name = input.Name.Trim(),
             Grade = input.Grade!.Value,
             Sector = input.Sector.Trim(),
@@ -128,7 +134,10 @@ public class RoutesController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { gymId, id = route.Id }, ToDto(created!));
     }
 
+    [Authorize(Roles = "Setter,Admin")]
     [HttpPut("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(RouteDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -147,13 +156,17 @@ public class RoutesController : ControllerBase
             return RouteNotFound(gymId, id);
         }
 
+        if (!CanModify(route.SetterId))
+        {
+            return this.ForbiddenProblem("Only the route's setter or an admin can change it.");
+        }
+
         var invalid = await ValidateAsync(input, id);
         if (invalid is not null)
         {
             return invalid;
         }
 
-        route.SetterId = input.SetterId!.Value;
         route.Name = input.Name.Trim();
         route.Grade = input.Grade!.Value;
         route.Sector = input.Sector.Trim();
@@ -170,7 +183,10 @@ public class RoutesController : ControllerBase
     }
 
     /// <summary>Deletes a route together with the ascents logged on it.</summary>
+    [Authorize(Roles = "Setter,Admin")]
     [HttpDelete("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int gymId, int id)
@@ -186,6 +202,11 @@ public class RoutesController : ControllerBase
             return RouteNotFound(gymId, id);
         }
 
+        if (!CanModify(route.SetterId))
+        {
+            return this.ForbiddenProblem("Only the route's setter or an admin can delete it.");
+        }
+
         _db.Routes.Remove(route);
         await _db.SaveChangesAsync();
 
@@ -195,11 +216,6 @@ public class RoutesController : ControllerBase
     /// <summary>Rules the request can only break once the payload itself is valid.</summary>
     private async Task<ActionResult?> ValidateAsync(RouteInputDto input, int? routeId = null)
     {
-        if (!await _db.Users.AnyAsync(u => u.Id == input.SetterId))
-        {
-            return this.UnprocessableProblem($"Setter {input.SetterId} does not exist.");
-        }
-
         if (input.StrippedDate.HasValue && input.StrippedDate < input.SetDate)
         {
             return this.UnprocessableProblem("strippedDate cannot be earlier than setDate.");
@@ -214,6 +230,9 @@ public class RoutesController : ControllerBase
 
         return null;
     }
+
+    /// <summary>Ownership check: the role alone is not enough to edit another setter's route.</summary>
+    private bool CanModify(int setterId) => User.IsInRole("Admin") || TokenService.GetUserId(User) == setterId;
 
     private Task<RouteRow?> LoadRowAsync(int gymId, int routeId) => _db.Routes.AsNoTracking()
         .Where(r => r.Id == routeId && r.GymId == gymId)

@@ -22,11 +22,9 @@ public class RouteQuery : PageQuery
     public bool? IsActive { get; set; }
 }
 
+/// <summary>No setterId: the setter is taken from the access token.</summary>
 public class RouteInputDto
 {
-    [Required]
-    public int? SetterId { get; set; }
-
     [Required(AllowEmptyStrings = false)]
     [StringLength(100, MinimumLength = 2)]
     public string Name { get; set; } = string.Empty;

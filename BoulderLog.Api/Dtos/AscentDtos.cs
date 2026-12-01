@@ -14,11 +14,9 @@ public class AscentQuery : PageQuery
     public DateOnly? To { get; set; }
 }
 
+/// <summary>No userId: the climber is taken from the access token.</summary>
 public class AscentInputDto
 {
-    [Required]
-    public int? UserId { get; set; }
-
     [Required]
     [Range(1, 500)]
     public int? Attempts { get; set; }

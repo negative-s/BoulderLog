@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "9f3c1d52-1a4e-4a21-9f0c-6a1b2c3d4e5f",
     "name": "BoulderLog API",
-    "description": "Every endpoint of the BoulderLog REST API (lab 1), in runnable order.\n\nRun the whole collection with the \"BoulderLog Local\" environment selected: it creates a gym, a route and an ascent, exercises all 16 endpoints and the error cases, then deletes what it created so the database is left as seeded.",
+    "description": "Every endpoint of the BoulderLog REST API (labs 1 and 2), in runnable order.\n\nRun the whole collection with the \"BoulderLog Local\" environment selected. \"0. Auth\" logs in one user per role and stores adminToken / setterToken / climberToken; every later request picks the token it needs. The run creates a gym, a route and ascents, exercises all endpoints, the error cases and the authorization rules, then deletes what it created. The one thing it cannot remove is the climber account it registers (there is no user-delete endpoint).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -30,6 +30,713 @@
     }
   ],
   "item": [
+    {
+      "name": "0. Auth",
+      "description": "Logs in one user per role (tokens reused by every later request), then walks a new account through register -> login -> refresh -> logout.",
+      "item": [
+        {
+          "name": "Login as dovydas.k (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"dovydas.k\",\n  \"password\": \"dovydas.kPass123!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "function jwtPayload(token) {",
+                  "    const part = token.split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\");",
+                  "    return JSON.parse(CryptoJS.enc.Base64.parse(part + \"===\".slice((part.length + 3) % 4)).toString(CryptoJS.enc.Utf8));",
+                  "}",
+                  "const body = pm.response.json();",
+                  "pm.test(\"access token carries the user id and role\", () => {",
+                  "    const claims = jwtPayload(body.accessToken);",
+                  "    pm.expect(claims.sub).to.eql(\"5\");",
+                  "    pm.expect(claims.role).to.eql(\"Admin\");",
+                  "    pm.expect(claims.unique_name).to.eql(\"dovydas.k\");",
+                  "});",
+                  "pm.test(\"access token lives 15 minutes\", () => {",
+                  "    const claims = jwtPayload(body.accessToken);",
+                  "    pm.expect(claims.exp - Math.floor(Date.now() / 1000)).to.be.within(14 * 60, 15 * 60 + 5);",
+                  "});",
+                  "pm.environment.set(\"adminToken\", body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as marius.j (Setter)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"marius.j\",\n  \"password\": \"marius.jPass123!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "function jwtPayload(token) {",
+                  "    const part = token.split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\");",
+                  "    return JSON.parse(CryptoJS.enc.Base64.parse(part + \"===\".slice((part.length + 3) % 4)).toString(CryptoJS.enc.Utf8));",
+                  "}",
+                  "const body = pm.response.json();",
+                  "pm.test(\"access token carries the user id and role\", () => {",
+                  "    const claims = jwtPayload(body.accessToken);",
+                  "    pm.expect(claims.sub).to.eql(\"1\");",
+                  "    pm.expect(claims.role).to.eql(\"Setter\");",
+                  "    pm.expect(claims.unique_name).to.eql(\"marius.j\");",
+                  "});",
+                  "pm.test(\"access token lives 15 minutes\", () => {",
+                  "    const claims = jwtPayload(body.accessToken);",
+                  "    pm.expect(claims.exp - Math.floor(Date.now() / 1000)).to.be.within(14 * 60, 15 * 60 + 5);",
+                  "});",
+                  "pm.environment.set(\"setterToken\", body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as egle.p (Climber)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"egle.p\",\n  \"password\": \"egle.pPass123!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "function jwtPayload(token) {",
+                  "    const part = token.split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\");",
+                  "    return JSON.parse(CryptoJS.enc.Base64.parse(part + \"===\".slice((part.length + 3) % 4)).toString(CryptoJS.enc.Utf8));",
+                  "}",
+                  "const body = pm.response.json();",
+                  "pm.test(\"access token carries the user id and role\", () => {",
+                  "    const claims = jwtPayload(body.accessToken);",
+                  "    pm.expect(claims.sub).to.eql(\"2\");",
+                  "    pm.expect(claims.role).to.eql(\"Climber\");",
+                  "    pm.expect(claims.unique_name).to.eql(\"egle.p\");",
+                  "});",
+                  "pm.test(\"access token lives 15 minutes\", () => {",
+                  "    const claims = jwtPayload(body.accessToken);",
+                  "    pm.expect(claims.exp - Math.floor(Date.now() / 1000)).to.be.within(14 * 60, 15 * 60 + 5);",
+                  "});",
+                  "pm.environment.set(\"climberToken\", body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register a new climber (role in body is ignored)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{newUsername}}\",\n  \"email\": \"{{newUsername}}@boulderlog.lt\",\n  \"fullName\": \"Naujas Laipiotojas\",\n  \"password\": \"Kopimas2025!\",\n  \"role\": \"admin\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"newUsername\", \"klaipietis\" + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"every new account is a climber\", () => pm.expect(body.role).to.eql(\"climber\"));",
+                  "pm.test(\"Location header points at the new profile\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/users/\" + body.id + \"/profile\");",
+                  "});",
+                  "pm.test(\"password hash is never returned\", () => pm.expect(body).to.not.have.property(\"passwordHash\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "409 - register a taken username",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"egle.p\",\n  \"email\": \"kita.egle@boulderlog.lt\",\n  \"fullName\": \"Kita Eglė\",\n  \"password\": \"Kopimas2025!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Conflict\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "400 - register with a too short password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"trumpas\",\n  \"email\": \"trumpas@boulderlog.lt\",\n  \"fullName\": \"Trumpas Slaptažodis\",\n  \"password\": \"123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"names the password field\", () => pm.expect(pm.response.json().errors).to.have.property(\"Password\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 - login with a wrong password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"egle.p\",\n  \"password\": \"neteisingas\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));",
+                  "pm.collectionVariables.set(\"loginFailDetail\", pm.response.json().detail);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 - login with an unknown username (same message)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"niekas.n\",\n  \"password\": \"neteisingas\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));",
+                  "pm.test(\"message does not reveal whether the username exists\", () => {",
+                  "    pm.expect(pm.response.json().detail).to.eql(pm.collectionVariables.get(\"loginFailDetail\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as the new climber",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{newUsername}}\",\n  \"password\": \"Kopimas2025!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"returns an access and a refresh token\", () => {",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.environment.set(\"accessToken\", body.accessToken);",
+                  "pm.environment.set(\"refreshToken\", body.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh - rotates the refresh token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"oldRefreshToken\", pm.environment.get(\"refreshToken\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a new refresh token replaces the old one\", () => {",
+                  "    pm.expect(body.refreshToken).to.not.eql(pm.environment.get(\"oldRefreshToken\"));",
+                  "});",
+                  "pm.environment.set(\"accessToken\", body.accessToken);",
+                  "pm.environment.set(\"refreshToken\", body.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 - reuse of a rotated refresh token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{oldRefreshToken}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 - refresh with an unknown token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"tokio-niekada-nebuvo\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 - logout without a token",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 - refresh after logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     {
       "name": "1. Gyms",
       "description": "CRUD + LIST for the top of the hierarchy.",
@@ -173,6 +880,16 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -253,6 +970,16 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         }
@@ -369,7 +1096,8 @@
                   "    pm.expect(body.gymId).to.eql(Number(pm.environment.get(\"gymId\")));",
                   "    pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/routes/\" + body.id);",
                   "});",
-                  "pm.environment.set(\"routeId\", body.id);"
+                  "pm.environment.set(\"routeId\", body.id);",
+                  "pm.test(\"setter is the signed-in user (marius.j), not a body field\", () => pm.expect(body.setterId).to.eql(1));"
                 ]
               }
             }
@@ -396,12 +1124,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Postman Trasa\",\n  \"grade\": 5,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Trasa sukurta testavimo metu.\",\n  \"setDate\": \"2025-10-01\",\n  \"isActive\": true\n}",
+              "raw": "{\n  \"name\": \"Postman Trasa\",\n  \"grade\": 5,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Trasa sukurta testavimo metu.\",\n  \"setDate\": \"2025-10-01\",\n  \"isActive\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -481,12 +1219,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"setterId\": 4,\n  \"name\": \"Postman Trasa\",\n  \"grade\": 6,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Trasa nuimta nuo sienos.\",\n  \"setDate\": \"2025-10-01\",\n  \"strippedDate\": \"2025-10-25\",\n  \"isActive\": false\n}",
+              "raw": "{\n  \"name\": \"Postman Trasa\",\n  \"grade\": 6,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Trasa nuimta nuo sienos.\",\n  \"setDate\": \"2025-10-01\",\n  \"strippedDate\": \"2025-10-25\",\n  \"isActive\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         }
@@ -592,7 +1340,8 @@
                   "    pm.expect(body.routeId).to.eql(Number(pm.environment.get(\"routeId\")));",
                   "    pm.expect(body.style).to.eql(\"top\");",
                   "});",
-                  "pm.environment.set(\"ascentId\", body.id);"
+                  "pm.environment.set(\"ascentId\", body.id);",
+                  "pm.test(\"climber is the signed-in user (egle.p), not a body field\", () => pm.expect(body.userId).to.eql(2));"
                 ]
               }
             }
@@ -621,12 +1370,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 4,\n  \"style\": \"top\",\n  \"date\": \"2025-10-05\",\n  \"personalGrade\": 6,\n  \"comment\": \"Raktinis judesys po ketvirto bandymo.\"\n}",
+              "raw": "{\n  \"attempts\": 4,\n  \"style\": \"top\",\n  \"date\": \"2025-10-05\",\n  \"personalGrade\": 6,\n  \"comment\": \"Raktinis judesys po ketvirto bandymo.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -708,12 +1467,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 7,\n  \"style\": \"top\",\n  \"date\": \"2025-10-06\",\n  \"personalGrade\": 7,\n  \"comment\": \"Pataisyta: reikėjo septynių bandymų.\"\n}",
+              "raw": "{\n  \"attempts\": 7,\n  \"style\": \"top\",\n  \"date\": \"2025-10-06\",\n  \"personalGrade\": 7,\n  \"comment\": \"Pataisyta: reikėjo septynių bandymų.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         }
@@ -760,7 +1529,17 @@
                 "profile"
               ]
             },
-            "description": "Resource assembled from more than two entities."
+            "description": "Resource assembled from more than two entities.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
+            }
           }
         }
       ]
@@ -934,6 +1713,16 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -976,6 +1765,16 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -1014,12 +1813,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Per sunki\",\n  \"grade\": 99,\n  \"sector\": \"Cave\",\n  \"holdColour\": \"black\",\n  \"setDate\": \"2025-10-01\"\n}",
+              "raw": "{\n  \"name\": \"Per sunki\",\n  \"grade\": 99,\n  \"sector\": \"Cave\",\n  \"holdColour\": \"black\",\n  \"setDate\": \"2025-10-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -1060,12 +1869,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 1,\n  \"style\": \"banana\",\n  \"date\": \"2025-10-05\"\n}",
+              "raw": "{\n  \"attempts\": 1,\n  \"style\": \"banana\",\n  \"date\": \"2025-10-05\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -1218,57 +2037,22 @@
             "description": "Unique index on (gym_id, name) surfaces as a conflict, not a 500.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Postman Trasa\",\n  \"grade\": 5,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"setDate\": \"2025-10-01\"\n}",
+              "raw": "{\n  \"name\": \"Postman Trasa\",\n  \"grade\": 5,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"setDate\": \"2025-10-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
-          }
-        },
-        {
-          "name": "422 - setter does not exist",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
-                  "pm.test(\"explains the rule\", () => pm.expect(pm.response.json().detail).to.include(\"Setter\"));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "gyms",
-                "{{gymId}}",
-                "routes"
-              ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"setterId\": 999999,\n  \"name\": \"Vaiduoklis\",\n  \"grade\": 5,\n  \"sector\": \"Slab\",\n  \"holdColour\": \"blue\",\n  \"setDate\": \"2025-10-01\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
                 }
-              }
+              ]
             }
           }
         },
@@ -1307,12 +2091,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"setterId\": 1,\n  \"name\": \"Atbulai\",\n  \"grade\": 5,\n  \"sector\": \"Slab\",\n  \"holdColour\": \"blue\",\n  \"setDate\": \"2025-10-01\",\n  \"strippedDate\": \"2025-09-01\"\n}",
+              "raw": "{\n  \"name\": \"Atbulai\",\n  \"grade\": 5,\n  \"sector\": \"Slab\",\n  \"holdColour\": \"blue\",\n  \"setDate\": \"2025-10-01\",\n  \"strippedDate\": \"2025-09-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -1354,12 +2148,22 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 3,\n  \"style\": \"flash\",\n  \"date\": \"2025-10-05\"\n}",
+              "raw": "{\n  \"attempts\": 3,\n  \"style\": \"flash\",\n  \"date\": \"2025-10-05\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -1400,28 +2204,579 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 1,\n  \"style\": \"flash\",\n  \"date\": \"2020-01-01\"\n}",
+              "raw": "{\n  \"attempts\": 1,\n  \"style\": \"flash\",\n  \"date\": \"2020-01-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "6. Authorization",
+      "description": "401 = we do not know who you are; 403 = we know, and the answer is no. Ownership checks and the ignored setterId/userId fields are proved here.",
+      "item": [
         {
-          "name": "422 - climber does not exist",
+          "name": "401 - create gym without a token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Neleistina Siena\",\n  \"city\": \"Alytus\",\n  \"address\": \"Pulko g. 1, Alytus\",\n  \"description\": \"Šios salės sukurti neturi pavykti.\",\n  \"openingHours\": \"I-V 10:00-20:00\"\n}"
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));"
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
                 ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "401 - create gym with a malformed token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "tai.ne-tokenas.visai",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Neleistina Siena\",\n  \"city\": \"Alytus\",\n  \"address\": \"Pulko g. 1, Alytus\",\n  \"description\": \"Šios salės sukurti neturi pavykti.\",\n  \"openingHours\": \"I-V 10:00-20:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 - create gym with an expired admin token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1IiwidW5pcXVlX25hbWUiOiJkb3Z5ZGFzLmsiLCJyb2xlIjoiQWRtaW4iLCJleHAiOjE3MzU2ODk2MDB9.laTb67kSNam6JgCjX0jVxWqa9ag-J0OB7XfIVbqMS48",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Neleistina Siena\",\n  \"city\": \"Alytus\",\n  \"address\": \"Pulko g. 1, Alytus\",\n  \"description\": \"Šios salės sukurti neturi pavykti.\",\n  \"openingHours\": \"I-V 10:00-20:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));",
+                  "pm.test(\"rejected because it expired\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.include(\"expired\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "403 - climber cannot create a gym",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Neleistina Siena\",\n  \"city\": \"Alytus\",\n  \"address\": \"Pulko g. 1, Alytus\",\n  \"description\": \"Šios salės sukurti neturi pavykti.\",\n  \"openingHours\": \"I-V 10:00-20:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Forbidden\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "403 - climber cannot create a route",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Klimberio Trasa\",\n  \"grade\": 3,\n  \"sector\": \"Slab\",\n  \"holdColour\": \"white\",\n  \"setDate\": \"2025-10-01\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Forbidden\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "403 - setter cannot edit another setter's route",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes/3",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes",
+                "3"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Vilko Dantys\",\n  \"grade\": 8,\n  \"sector\": \"Cave\",\n  \"holdColour\": \"black\",\n  \"setDate\": \"2025-08-20\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Forbidden\"));",
+                  "pm.test(\"explains the ownership rule\", () => pm.expect(pm.response.json().detail).to.include(\"setter\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "403 - climber cannot edit another climber's ascent",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes/{{seedRouteId}}/ascents/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes",
+                "{{seedRouteId}}",
+                "ascents",
+                "2"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"attempts\": 1,\n  \"style\": \"flash\",\n  \"date\": \"2025-09-10\",\n  \"personalGrade\": 5\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Forbidden\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "403 - climber cannot delete another climber's ascent",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{seedGymId}}/routes/{{seedRouteId}}/ascents/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{seedGymId}}",
+                "routes",
+                "{{seedRouteId}}",
+                "ascents",
+                "2"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Forbidden\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "200 - owner edits own ascent; userId in body is ignored",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents/{{ascentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents",
+                "{{ascentId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 3,\n  \"attempts\": 8,\n  \"style\": \"top\",\n  \"date\": \"2025-10-06\",\n  \"personalGrade\": 7,\n  \"comment\": \"Bandžiau perrašyti ascent kitam vartotojui.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ascent still belongs to egle.p (id 2)\", () => pm.expect(pm.response.json().userId).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "200 - admin edits someone else's ascent",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents/{{ascentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents",
+                "{{ascentId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"attempts\": 9,\n  \"style\": \"top\",\n  \"date\": \"2025-10-06\",\n  \"personalGrade\": 7,\n  \"comment\": \"Administratorius pataisė bandymų skaičių.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"edit applied, author unchanged\", () => {",
+                  "    pm.expect(body.attempts).to.eql(9);",
+                  "    pm.expect(body.userId).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "200 - setterId in body is ignored",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"setterId\": 4,\n  \"name\": \"Postman Trasa\",\n  \"grade\": 6,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Bandymas perleisti trasą kitam statytojui.\",\n  \"setDate\": \"2025-10-01\",\n  \"strippedDate\": \"2025-10-25\",\n  \"isActive\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"route still belongs to marius.j (id 1)\", () => pm.expect(pm.response.json().setterId).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "201 - admin cannot forge authorship on create",
           "request": {
             "method": "POST",
             "header": [
@@ -1444,21 +2799,72 @@
                 "ascents"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": 999999,\n  \"attempts\": 2,\n  \"style\": \"top\",\n  \"date\": \"2025-10-05\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
+              "raw": "{\n  \"userId\": 2,\n  \"attempts\": 1,\n  \"style\": \"flash\",\n  \"date\": \"2025-10-02\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"ascent is logged as the admin (id 5), not as userId 2\", () => pm.expect(pm.response.json().userId).to.eql(5));"
+                ]
               }
             }
-          }
+          ]
+        },
+        {
+          "name": "401 - profile without a token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{seedUserId}}/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{seedUserId}}",
+                "profile"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "6. Cleanup",
+      "name": "7. Cleanup",
       "description": "Removes everything this run created.",
       "item": [
         {
@@ -1492,6 +2898,16 @@
                 "ascents",
                 "{{ascentId}}"
               ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -1523,6 +2939,16 @@
                 "routes",
                 "{{routeId}}"
               ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -1553,7 +2979,17 @@
                 "{{gymId}}"
               ]
             },
-            "description": "Cascades to the gym's routes and their ascents."
+            "description": "Cascades to the gym's routes and their ascents.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
           }
         },
         {

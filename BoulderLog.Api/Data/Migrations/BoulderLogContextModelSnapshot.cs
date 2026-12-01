@@ -545,6 +545,50 @@ namespace BoulderLog.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BoulderLog.Api.Models.RefreshToken", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_refresh_tokens");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_refresh_tokens_token_hash");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_refresh_tokens_user_id");
+
+                    b.ToTable("refresh_tokens", (string)null);
+                });
+
             modelBuilder.Entity("BoulderLog.Api.Models.User", b =>
                 {
                     b.Property<int>("Id")
@@ -569,6 +613,12 @@ namespace BoulderLog.Api.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("full_name");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("password_hash");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -598,6 +648,7 @@ namespace BoulderLog.Api.Data.Migrations
                             CreatedAt = new DateTime(2024, 9, 1, 8, 0, 0, 0, DateTimeKind.Utc),
                             Email = "marius.jankauskas@boulderlog.lt",
                             FullName = "Marius Jankauskas",
+                            PasswordHash = "$2a$11$EDKlevGkNCOn3YSfwTU4keEP0LEISIb4MlE96DKooSJkbfpH07D8S",
                             Role = "Setter",
                             Username = "marius.j"
                         },
@@ -607,6 +658,7 @@ namespace BoulderLog.Api.Data.Migrations
                             CreatedAt = new DateTime(2024, 9, 1, 8, 0, 0, 0, DateTimeKind.Utc),
                             Email = "egle.petraityte@boulderlog.lt",
                             FullName = "Eglė Petraitytė",
+                            PasswordHash = "$2a$11$lu9XtMwyVR8krc/.vQFSO.bOw1X4WbKryxkxQJerLpk8PSLhV/pzK",
                             Role = "Climber",
                             Username = "egle.p"
                         },
@@ -616,6 +668,7 @@ namespace BoulderLog.Api.Data.Migrations
                             CreatedAt = new DateTime(2024, 9, 1, 8, 0, 0, 0, DateTimeKind.Utc),
                             Email = "tomas.urbonas@boulderlog.lt",
                             FullName = "Tomas Urbonas",
+                            PasswordHash = "$2a$11$5GIDmpm7si7iiU5Jex7W0.aXrjRyKtrjGwZ6w6FZFcSiVWPr8Wzgq",
                             Role = "Climber",
                             Username = "tomas.u"
                         },
@@ -625,6 +678,7 @@ namespace BoulderLog.Api.Data.Migrations
                             CreatedAt = new DateTime(2024, 9, 1, 8, 0, 0, 0, DateTimeKind.Utc),
                             Email = "ruta.sabaliauskaite@boulderlog.lt",
                             FullName = "Rūta Sabaliauskaitė",
+                            PasswordHash = "$2a$11$7BeeozppDE8dB5tIn3mI4.fB1CFKibtCIb82a3JcuygjlbYVN137C",
                             Role = "Setter",
                             Username = "ruta.s"
                         },
@@ -634,6 +688,7 @@ namespace BoulderLog.Api.Data.Migrations
                             CreatedAt = new DateTime(2024, 9, 1, 8, 0, 0, 0, DateTimeKind.Utc),
                             Email = "dovydas.kazlauskas@boulderlog.lt",
                             FullName = "Dovydas Kazlauskas",
+                            PasswordHash = "$2a$11$f9XEWprcQn7B8T7H7Qr1iuQKPRYJVDx64ykvLyLoIvLR8h/dTaeei",
                             Role = "Admin",
                             Username = "dovydas.k"
                         });
@@ -679,6 +734,18 @@ namespace BoulderLog.Api.Data.Migrations
                     b.Navigation("Gym");
 
                     b.Navigation("Setter");
+                });
+
+            modelBuilder.Entity("BoulderLog.Api.Models.RefreshToken", b =>
+                {
+                    b.HasOne("BoulderLog.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_refresh_tokens_users_user_id");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("BoulderLog.Api.Models.ClimbingRoute", b =>
