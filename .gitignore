@@ -482,3 +482,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local dev secrets (Jwt:Key). Copy appsettings.Development.example.json to create it.
+appsettings.Development.json
