@@ -1,0 +1,138 @@
+/*
+ * Every animation and transition in the app lives in this file.
+ * One easing curve and three durations, all from tokens.css.
+ * The block at the bottom switches motion off for people who ask for reduced motion.
+ */
+
+/* ---------- Hover and focus transitions (colour and background only) ---------- */
+a,
+button,
+input,
+select,
+textarea,
+.card-link {
+  transition:
+    color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease),
+    transform var(--duration-fast) var(--ease);
+}
+
+/* A press is a tiny scale down */
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* ---------- Loading: skeleton blocks and a spinner ---------- */
+@keyframes skeleton-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--color-raised) 25%, var(--color-bg) 50%, var(--color-raised) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-sweep 1.2s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  animation: spin 0.8s linear infinite;
+}
+
+/* ---------- Page content enters once: a short fade and rise ---------- */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.page-enter {
+  animation: rise-in var(--duration-slow) var(--ease) both;
+}
+
+/* ---------- Modal open and close (Modal.tsx sets data-closing, then unmounts on animationend) ---------- */
+@keyframes sink-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+dialog.modal-panel[open] {
+  animation: rise-in var(--duration-slow) var(--ease);
+}
+
+dialog.modal-panel[open]::backdrop {
+  animation: fade-in var(--duration-slow) var(--ease);
+}
+
+dialog.modal-panel[data-closing] {
+  animation: sink-out var(--duration-base) var(--ease) forwards;
+}
+
+dialog.modal-panel[data-closing]::backdrop {
+  animation: fade-out var(--duration-base) var(--ease) forwards;
+}
+
+/* ---------- Mobile menu panel (shown/hidden in breakpoints.css) ---------- */
+.site-nav {
+  transition:
+    opacity var(--duration-base) var(--ease),
+    transform var(--duration-base) var(--ease),
+    visibility var(--duration-base) var(--ease);
+}
+
+/* ---------- Toasts slide in from the edge ---------- */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--space-4));
+  }
+}
+
+.toast {
+  animation: toast-in var(--duration-slow) var(--ease);
+}
+
+/* ---------- Reduced motion: no movement, no looping ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}

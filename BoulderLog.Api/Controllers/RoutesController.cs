@@ -82,11 +82,7 @@ public class RoutesController : ControllerBase
             return GymNotFound(gymId);
         }
 
-        var row = await _db.Routes.AsNoTracking()
-            .Where(r => r.Id == id && r.GymId == gymId)
-            .Select(r => new RouteRow(r, r.Gym!.Name, r.Setter!.FullName, r.Ascents.Count))
-            .FirstOrDefaultAsync();
-
+        var row = await LoadRowAsync(gymId, id);
         return row is null ? RouteNotFound(gymId, id) : Ok(ToDto(row));
     }
 
@@ -207,6 +203,12 @@ public class RoutesController : ControllerBase
             return this.ForbiddenProblem("Only the route's setter or an admin can delete it.");
         }
 
+        // Deleting a route cascades to its ascents, so a setter must not wipe other climbers' logbooks.
+        if (!User.IsInRole("Admin") && await _db.Ascents.AnyAsync(a => a.RouteId == id && a.UserId != route.SetterId))
+        {
+            return this.ConflictProblem("Other climbers have logged ascents on this route. Strip it instead (isActive: false).");
+        }
+
         _db.Routes.Remove(route);
         await _db.SaveChangesAsync();
 
@@ -226,6 +228,13 @@ public class RoutesController : ControllerBase
         if (routeId is int id && await _db.Ascents.AnyAsync(a => a.RouteId == id && a.Date < input.SetDate))
         {
             return this.UnprocessableProblem("setDate cannot be later than an ascent already logged on this route.");
+        }
+
+        // Same for strippedDate: no ascent may come after the day the route came down.
+        if (routeId is int rid && input.StrippedDate.HasValue
+            && await _db.Ascents.AnyAsync(a => a.RouteId == rid && a.Date > input.StrippedDate))
+        {
+            return this.UnprocessableProblem("strippedDate cannot be earlier than an ascent already logged on this route.");
         }
 
         return null;

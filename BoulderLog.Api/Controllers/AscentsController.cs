@@ -218,10 +218,15 @@ public class AscentsController : ControllerBase
 
     private async Task<ActionResult?> ValidateAsync(int routeId, AscentInputDto input)
     {
-        var setDate = await _db.Routes.Where(r => r.Id == routeId).Select(r => r.SetDate).FirstAsync();
-        if (input.Date < setDate)
+        var route = await _db.Routes.Where(r => r.Id == routeId).Select(r => new { r.SetDate, r.StrippedDate }).FirstAsync();
+        if (input.Date < route.SetDate)
         {
-            return this.UnprocessableProblem($"An ascent cannot predate the route's set date ({setDate:yyyy-MM-dd}).");
+            return this.UnprocessableProblem($"An ascent cannot predate the route's set date ({route.SetDate:yyyy-MM-dd}).");
+        }
+
+        if (input.Date > route.StrippedDate)
+        {
+            return this.UnprocessableProblem($"An ascent cannot be later than the route's stripped date ({route.StrippedDate:yyyy-MM-dd}).");
         }
 
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, GymTimeZone));

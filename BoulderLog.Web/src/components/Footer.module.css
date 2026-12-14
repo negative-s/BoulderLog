@@ -1,0 +1,87 @@
+/* Footer: plywood. Underlined dark links and a text button, unlike the header and content ones. */
+.footer {
+  margin-top: var(--space-16);
+  background: var(--color-footer-bg);
+  color: var(--color-footer-text);
+  border-top: 1px solid var(--color-line);
+}
+
+.inner {
+  padding-block: var(--space-10);
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 40ch;
+}
+
+.name {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.text {
+  font-size: var(--text-sm);
+  color: var(--color-footer-muted);
+}
+
+.heading {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-footer-muted);
+}
+
+.links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Footer link: dark text, always underlined */
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-footer-text);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-decoration-color: var(--color-line-strong);
+  text-underline-offset: 4px;
+}
+
+.link:hover {
+  color: var(--color-text);
+  text-decoration-color: currentColor;
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* Footer button: plain text with an icon, no box */
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-footer-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.button:hover {
+  color: var(--color-accent-hover);
+}
+
+.small {
+  font-size: var(--text-xs);
+  color: var(--color-footer-muted);
+}

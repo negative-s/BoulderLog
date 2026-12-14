@@ -20,7 +20,8 @@ public class RegisterDto
     [StringLength(100, MinimumLength = 2)]
     public string FullName { get; set; } = string.Empty;
 
-    // BCrypt only uses the first 72 bytes, hence the upper bound.
+    // BCrypt only uses the first 72 bytes; the controller checks the byte count,
+    // because letters like "ą" take 2 bytes and this attribute counts characters.
     [Required(AllowEmptyStrings = false)]
     [StringLength(72, MinimumLength = 8)]
     public string Password { get; set; } = string.Empty;

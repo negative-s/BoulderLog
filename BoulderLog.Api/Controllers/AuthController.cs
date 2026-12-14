@@ -36,9 +36,16 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RegisteredUserDto>> Register([FromBody] RegisterDto input)
     {
+        if (System.Text.Encoding.UTF8.GetByteCount(input.Password) > 72)
+        {
+            ModelState.AddModelError(nameof(input.Password), "password must be at most 72 bytes (letters like 'ą' count as 2).");
+            return ValidationProblem(ModelState);
+        }
+
         var user = new User
         {
-            Username = input.Username.Trim(),
+            // Lower-cased so "Dovydas.K" cannot sit next to "dovydas.k" as a look-alike account.
+            Username = input.Username.Trim().ToLowerInvariant(),
             Email = input.Email.Trim(),
             FullName = input.FullName.Trim(),
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(input.Password),
@@ -67,7 +74,8 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<TokenResponseDto>> Login([FromBody] LoginDto input)
     {
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Username == input.Username.Trim());
+        var username = input.Username.Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Username == username);
 
         var passwordOk = BCrypt.Net.BCrypt.Verify(input.Password, user?.PasswordHash ?? DummyHash);
         if (user is null || !passwordOk)

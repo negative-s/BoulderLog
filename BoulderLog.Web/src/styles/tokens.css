@@ -1,0 +1,102 @@
+/*
+ * Design tokens: the one place where colours, spacing, type, radii and motion are defined.
+ * Everything else in the app uses var(--…) from here.
+ *
+ * Palette idea: an indoor bouldering gym. Chalk-white surfaces, a chalk-bag black header,
+ * a plywood footer and one rubber-orange accent. Contrast ratios (WCAG AA needs 4.5:1 for text)
+ * are noted next to each text colour.
+ */
+:root {
+  /* Content area (chalk) */
+  --color-bg: #f7f4ee;
+  --color-surface: #fdfbf7;
+  --color-raised: #efe9df;
+  --color-line: rgba(31, 27, 22, 0.1);
+  --color-line-strong: rgba(31, 27, 22, 0.18);
+  --color-text: #1f1b16;          /* 16.6:1 on --color-surface */
+  --color-text-secondary: #5e554a; /* 7.1:1 on surface, 6.1:1 on raised */
+  --color-text-muted: #6e655a;     /* 5.5:1 on surface, 4.7:1 on raised */
+
+  /* Header (chalk bag) */
+  --color-header-bg: #161513;
+  --color-header-text: #efe9de;    /* 15.1:1 on --color-header-bg */
+  --color-header-muted: #aaa398;   /* 7.3:1 */
+  --color-header-line: rgba(239, 233, 222, 0.14);
+  --color-header-hover: rgba(239, 233, 222, 0.08);
+
+  /* Footer (plywood) */
+  --color-footer-bg: #e6dccb;
+  --color-footer-text: #3d342a;    /* 9.0:1 on --color-footer-bg */
+  --color-footer-muted: #5e554a;   /* 5.4:1 */
+
+  /* One accent: climbing-shoe rubber orange */
+  --color-accent: #c2410c;         /* 5.0:1 on surface, surface-coloured text on it 5.0:1 */
+  --color-accent-hover: #9a3412;
+  --color-accent-soft: #fbe7dc;
+
+  /* Meaning only */
+  --color-success: #15803d;        /* 4.9:1 on --color-surface */
+  --color-danger: #b91c1c;         /* 6.3:1 on --color-surface, 5.3:1 on danger-soft */
+  --color-danger-hover: #991b1b;
+  --color-danger-soft: #fbe4e2;
+
+  /* Dims the page behind an open modal */
+  --color-backdrop: rgba(22, 21, 19, 0.48);
+
+  /* Masking tape for the grade label (the signature detail) */
+  --color-tape: #ece3c8;
+  --color-tape-edge: #d8cba6;
+
+  /* Hold colours: data, not chrome. Only HoldIcon.tsx paints with them. */
+  --hold-black: #2b2724;
+  --hold-white: #f2efe9;
+  --hold-blue: #2563eb;
+  --hold-green: #16a34a;
+  --hold-orange: #ea580c;
+  --hold-pink: #ec4899;
+  --hold-purple: #7c3aed;
+  --hold-red: #dc2626;
+  --hold-yellow: #eab308;
+  --hold-unknown: #a8a29e;
+
+  /* Spacing scale: multiples of 4px. Nothing else is used for margins, paddings or gaps. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Type: the fonts are loaded once, in index.html */
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 28px;
+  --text-2xl: 36px;
+
+  /* Shape */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.06);
+  --shadow-lg: 0 16px 40px rgba(31, 27, 22, 0.16);
+
+  /* Layout */
+  --content-max: 1200px;
+  --header-height: 64px;
+  --control-height: 40px;
+
+  /* Motion: one easing curve, three durations (used in animations.css) */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+}

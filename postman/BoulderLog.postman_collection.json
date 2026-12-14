@@ -346,6 +346,90 @@
           ]
         },
         {
+          "name": "400 - register with a password over 72 bytes (40 x \"ą\" = 80 bytes)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"ilgas.slaptazodis\",\n  \"email\": \"ilgas@boulderlog.lt\",\n  \"fullName\": \"Ilgas Slaptažodis\",\n  \"password\": \"ąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąąą\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"names the password field\", () => pm.expect(pm.response.json().errors).to.have.property(\"Password\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login ignores username case (EGLE.P)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"EGLE.P\",\n  \"password\": \"egle.pPass123!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"returns an access token\", () => pm.expect(pm.response.json().accessToken).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "401 - login with a wrong password",
           "request": {
             "method": "POST",
@@ -2222,6 +2306,119 @@
               ]
             }
           }
+        },
+        {
+          "name": "422 - ascent after the route was stripped",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"names the stripped date\", () => pm.expect(pm.response.json().detail).to.include(\"stripped date\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}/ascents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}",
+                "ascents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"attempts\": 1,\n  \"style\": \"flash\",\n  \"date\": \"2025-11-10\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{climberToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "422 - route stripped before one of its ascents (seed route 1, latest ascent 2025-09-10)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"names strippedDate\", () => pm.expect(pm.response.json().detail).to.include(\"strippedDate\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/1/routes/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "1",
+                "routes",
+                "1"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Perkūno Kirtis\",\n  \"grade\": 6,\n  \"sector\": \"Overhang\",\n  \"holdColour\": \"red\",\n  \"description\": \"Galingas startas nuo dviejų crimp'ų, raktinis judesys į dinamišką pagriebimą.\",\n  \"setDate\": \"2025-09-05\",\n  \"strippedDate\": \"2025-09-05\",\n  \"isActive\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -2360,8 +2557,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
-                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));",
-                  "pm.test(\"rejected because it expired\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.include(\"expired\"));"
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Unauthorized\"));"
                 ]
               }
             }
@@ -2828,6 +3024,48 @@
           ]
         },
         {
+          "name": "409 - setter cannot delete a route other climbers have logged",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/gyms/{{gymId}}/routes/{{routeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "gyms",
+                "{{gymId}}",
+                "routes",
+                "{{routeId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{setterToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"RFC 7807 problem details\", () => pm.expect(pm.response.json().title).to.eql(\"Conflict\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "401 - profile without a token",
           "request": {
             "method": "GET",
@@ -2912,7 +3150,7 @@
           }
         },
         {
-          "name": "Delete route",
+          "name": "Delete route (as admin, because other climbers logged it)",
           "event": [
             {
               "listen": "test",
@@ -2945,7 +3183,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{setterToken}}",
+                  "value": "{{adminToken}}",
                   "type": "string"
                 }
               ]

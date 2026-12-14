@@ -8,6 +8,9 @@ public static class ApiProblems
     public static ActionResult NotFoundProblem(this ControllerBase controller, string detail) =>
         controller.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: detail);
 
+    public static ActionResult ConflictProblem(this ControllerBase controller, string detail) =>
+        controller.Problem(statusCode: StatusCodes.Status409Conflict, title: "Conflict", detail: detail);
+
     public static ActionResult UnprocessableProblem(this ControllerBase controller, string detail) =>
         controller.Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: "Unprocessable entity", detail: detail);
 
