@@ -1,0 +1,36 @@
+# Builds the frontend's Docker image (React build served by nginx) and pushes it
+# to GitHub Container Registry. Azure Container Apps then runs
+# ghcr.io/negative-s/boulderlog-web.
+name: Web image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'BoulderLog.Web/**'
+      - '.github/workflows/web-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: BoulderLog.Web
+          push: true
+          tags: |
+            ghcr.io/negative-s/boulderlog-web:latest
+            ghcr.io/negative-s/boulderlog-web:${{ github.sha }}
