@@ -7,6 +7,16 @@ Laipiojimo salių trasos yra laikinos – jos nuimamos ir perstatomos kas kelias
 BoulderLog sujungia dvi dalis: trasų sąrašą kiekvienoje salėje ir laipiotojo įveiktų trasų
 dienoraštį (bandymų skaičius, stilius, asmeninis sudėtingumo vertinimas, pastabos).
 
+## Live
+
+| Part | URL |
+|---|---|
+| Web app | <https://boulderlog-web.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io> |
+| API | <https://boulderlog-api.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io/api/gyms> |
+
+Both apps scale to zero when idle, so the first request after a pause takes 10–20 seconds.
+Log in with any of the [seed users](#seed-users). Deployment is described in [Deployment](#deployment).
+
 ## Domain model
 
 ```
@@ -25,6 +35,7 @@ Gym (1) ──< Route (1) ──< Ascent
 | Database | PostgreSQL 16 (Docker Compose) |
 | Auth | JWT bearer access tokens (HMAC-SHA256) + rotating refresh tokens, BCrypt password hashes |
 | Frontend | React 18 + TypeScript (Vite), React Router, TanStack Query, plain CSS (CSS Modules + custom properties), lucide-react icons |
+| Hosting | Azure Container Apps (API and nginx-served frontend) + Azure Database for PostgreSQL Flexible Server; images built by GitHub Actions and stored in GitHub Container Registry |
 
 ## Running it
 
@@ -180,8 +191,9 @@ npm run build    # type-checks (tsc) and builds into dist/
 | `VITE_API_BASE_URL` | `BoulderLog.Web/.env.development` | `http://localhost:5243` (the API) |
 | `Frontend:Origin` (`Frontend__Origin` as an env var) | `BoulderLog.Api/appsettings.Development.json` | `http://localhost:5173` (the only origin CORS allows) |
 
-Deploying is a configuration change only: build with `VITE_API_BASE_URL` set to the deployed API URL, and set
-`Frontend__Origin` on the API to the deployed frontend URL.
+For production builds, `VITE_API_BASE_URL` comes from `BoulderLog.Web/.env.production` (the deployed API URL).
+Vite bakes it into the bundle at build time, so it is a committed file rather than a server setting. See
+[Deployment](#deployment).
 
 **Why React:** UI built from small components, a very large ecosystem, and TanStack Query for caching server data.
 Alternatives: Vue, Angular, Svelte.
@@ -234,3 +246,75 @@ The signed-in user is in **AuthContext** (derived from the access token). List f
 | Silent refresh (one shared refresh for concurrent 401s) | `src/api/client.ts` (`refreshTokens`, `apiFetch`) |
 | Show/hide actions by role and owner | `src/auth/AuthContext.tsx` (`canManageGyms`, `canCreateRoute`, `canEditRoute`, `canEditAscent`) |
 | Accessibility: landmarks, focus ring, skip link | `App.tsx` (`header`/`main`/`footer`), `styles/global.css` (`:focus-visible`, `.skip-link`) |
+
+## Deployment
+
+Everything runs on Azure, subscription *Azure for Students*, resource group `boulderlog-rg`, region
+**Poland Central**.
+
+| Part | Azure resource | Image / source | Port |
+|---|---|---|---|
+| Frontend | Container App `boulderlog-web` | `ghcr.io/negative-s/boulderlog-web` (React build served by nginx) | 80 |
+| API | Container App `boulderlog-api` | `ghcr.io/negative-s/boulderlog-api` (ASP.NET Core 8) | 8080 |
+| Database | Azure Database for PostgreSQL Flexible Server `boulderlog-db-benbul1` | PostgreSQL 16, Burstable B1ms, 32 GiB | 5432 |
+
+Both container apps share the Container Apps environment `boulderlog-env` (Consumption plan, logs not saved).
+HTTPS is terminated by Container Apps ingress; plain HTTP is redirected.
+
+### How a change reaches production
+
+1. A push to `main` that touches `BoulderLog.Api/**` runs `.github/workflows/api-image.yml`; one that touches
+   `BoulderLog.Web/**` runs `.github/workflows/web-image.yml`.
+2. The workflow builds the folder's `Dockerfile` and pushes the image to GitHub Container Registry with two tags:
+   `latest` and the commit SHA. The packages are public, so Azure pulls them without credentials.
+3. Azure keeps running the previous image until a new revision is created: in the container app,
+   **App → Containers → Save as a new revision** (or restart the active revision under **Revisions and replicas**).
+
+### Docker images
+
+- `BoulderLog.Api/Dockerfile`: builds with the .NET 8 SDK image, runs on the ASP.NET Core 8 runtime image as the
+  non-root `app` user, listens on 8080.
+- `BoulderLog.Web/Dockerfile`: `npm ci` and `npm run build` on Node 22, then nginx serves `dist/`.
+  `BoulderLog.Web/nginx.conf` sends every path that is not a real file to `index.html`, so React Router URLs such
+  as `/gyms/3` survive a reload, and caches the hashed files under `/assets/` for a year.
+
+Build and run either one locally:
+
+```bash
+docker build -t boulderlog-api BoulderLog.Api
+docker run --rm -p 8080:8080 -e ConnectionStrings__BoulderLog="<connection string>" -e Jwt__Key="<random key>" boulderlog-api
+
+docker build -t boulderlog-web BoulderLog.Web
+docker run --rm -p 8081:80 boulderlog-web
+```
+
+### Configuration of `boulderlog-api`
+
+| Environment variable | Source | Value |
+|---|---|---|
+| `ConnectionStrings__BoulderLog` | secret `db-connection` | `Host=boulderlog-db-benbul1.postgres.database.azure.com;Database=boulderlog;Username=…;Password=…;Ssl Mode=Require` |
+| `Jwt__Key` | secret `jwt-key` | a random production key, different from any development key |
+| `Frontend__Origin` | plain value | `https://boulderlog-web.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io` (no trailing slash) |
+
+Secrets live in the container app (**Security → Secrets**), never in the repository or the image.
+The health probes (liveness, readiness, startup) check TCP port 8080, the port the API listens on.
+
+`boulderlog-web` needs no environment variables: the API address is already in the bundle.
+
+### Database
+
+The API does not migrate on startup. The schema and seed data are applied from a developer machine whose IP is in
+the server's firewall rules:
+
+```bash
+dotnet ef database update --project BoulderLog.Api --connection "<connection string>"
+```
+
+The firewall also allows Azure services, which is how the API reaches the database.
+
+### Why Container Apps
+
+The student subscription allows only five regions (Poland Central, Germany West Central, Switzerland North,
+Italy North, Belgium Central). In them it has no quota for App Service plans (F1 and B1 both 0), the free VM sizes
+are unavailable, and Static Web Apps cannot be created because it supports none of those regions. Container Apps
+is available in Poland Central, has a monthly free allowance, and scales to zero when idle.
