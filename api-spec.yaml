@@ -1,0 +1,1527 @@
+openapi: 3.0.3
+info:
+  title: BoulderLog API
+  version: 1.0.0
+  description: |
+    REST API of BoulderLog, a logbook for bouldering gyms: gyms, the routes set in them,
+    and the ascents climbers log on those routes.
+
+    **Hierarchy.** `Gym (1) ──< Route (1) ──< Ascent`. Routes are always reached through
+    their gym and ascents through their gym and route. The whole path is validated: a route
+    requested under the wrong gym is `404`, not someone else's data.
+
+    **Authentication.** `POST /api/auth/login` returns a JWT access token (15 minutes,
+    HMAC-SHA256, claims `sub`, `unique_name`, `role`) and an opaque refresh token (7 days,
+    single-use). Send the access token as `Authorization: Bearer <token>`. When it expires,
+    exchange the refresh token at `POST /api/auth/refresh` for a new pair.
+
+    **Roles.** `climber`, `setter`, `admin`. Every `GET` on gyms, routes and ascents is public.
+    The owner of a route (`setterId`) or an ascent (`userId`) is always taken from the
+    token's `sub` claim, never from the request body.
+
+    **Lists** are paginated (`page`, `pageSize` up to 100) and return an envelope with
+    `items`, `totalItems`, `totalPages` and `self` / `first` / `last` / `prev` / `next` links
+    that keep the active filters.
+
+    **Hypermedia.** Every resource carries `links` to itself, its parent and its children.
+    Hrefs are relative to the API root.
+
+    **Errors** are RFC 7807 problem details (`application/problem+json`). The API never
+    answers `500` for bad input.
+
+    **Conventions.** Grades are the V-scale as integers 0–12 (`6` = V6). Ascent styles are
+    `flash` (first try), `top` (completed) and `zone` (reached the midway hold).
+    Dates are `YYYY-MM-DD`; timestamps are UTC (ISO 8601).
+servers:
+  - url: https://boulderlog-api.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io
+    description: Production (Azure Container Apps)
+  - url: http://localhost:5243
+    description: Local development
+
+tags:
+  - name: Auth
+    description: Register, log in, refresh tokens, log out.
+  - name: Gyms
+    description: Climbing gyms. Changes are admin only.
+  - name: Routes
+    description: Boulder problems set in a gym.
+  - name: Ascents
+    description: Climbers' logged attempts on a route.
+  - name: Users
+    description: The composite climber profile.
+
+paths:
+  # ───────────────────────────── Auth ─────────────────────────────
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Create a climber account
+      description: |
+        Always creates a `climber`; a `role` field in the body is ignored. The username is
+        stored in lower case, and a username that is already taken (in any case) is `409`.
+        Passwords are 8–72 bytes and stored as BCrypt hashes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+            example:
+              username: laura.v
+              email: laura.vaitkute@boulderlog.lt
+              fullName: Laura Vaitkutė
+              password: lauraPass123!
+      responses:
+        '201':
+          description: Account created. `Location` points to the new climber's profile.
+          headers:
+            Location:
+              schema: { type: string }
+              example: https://boulderlog-api.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io/api/users/6/profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisteredUser' }
+              example:
+                id: 6
+                username: laura.v
+                email: laura.vaitkute@boulderlog.lt
+                fullName: Laura Vaitkutė
+                role: climber
+                links:
+                  - { href: /api/users/6/profile, rel: self, method: GET }
+                  - { href: /api/gyms, rel: gyms, method: GET }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: The username is already taken.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.10
+                title: Conflict
+                status: 409
+                detail: A resource with the same unique values already exists.
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Log in and get a token pair
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+            example:
+              username: dovydas.k
+              password: dovydas.kPass123!
+      responses:
+        '200':
+          description: Credentials are valid.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1IiwidW5pcXVlX25hbWUiOiJkb3Z5ZGFzLmsiLCJyb2xlIjoiQWRtaW4iLCJleHAiOjE3OTcyOTkwMDB9.4mR8k3vYfN0bQ2xU7sLwE1aZp9cTgHjK6dVnB5oXyIs
+                accessTokenExpiresAt: '2026-12-15T10:15:00Z'
+                refreshToken: q8Zt3LkV0xN2bR7wE5yU1oP4aS6dF9gH-jK3lZ8xC0v
+                refreshTokenExpiresAt: '2026-12-22T10:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Unknown username or wrong password. The message is the same for both.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.2
+                title: Unauthorized
+                status: 401
+                detail: Invalid username or password.
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refresh
+      summary: Exchange a refresh token for a new token pair
+      description: |
+        Rotation: the refresh token sent here is revoked and a new one is returned.
+        Using the same refresh token a second time is `401`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+            example:
+              refreshToken: q8Zt3LkV0xN2bR7wE5yU1oP4aS6dF9gH-jK3lZ8xC0v
+      responses:
+        '200':
+          description: A new access token and a new refresh token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1IiwidW5pcXVlX25hbWUiOiJkb3Z5ZGFzLmsiLCJyb2xlIjoiQWRtaW4iLCJleHAiOjE3OTczMDAwMDB9.Jt7nQ2vX9pL4wR1kM8sY3cB6eH0aD5fG2iU7oZ4xVbE
+                accessTokenExpiresAt: '2026-12-15T10:30:00Z'
+                refreshToken: Vb7nM2xK9pQ4wL1rT8sY3cH6eJ0aF5dG2iU7oZ4xNmA
+                refreshTokenExpiresAt: '2026-12-22T10:15:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: The refresh token is unknown, expired, already used or revoked by logout.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.2
+                title: Unauthorized
+                status: 401
+                detail: The refresh token is invalid, expired or revoked.
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke all of the caller's refresh tokens
+      description: |
+        After logout no refresh token of this user works. The access token itself is a
+        stateless JWT and stays valid until it expires (at most 15 minutes).
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Logged out. No body.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ───────────────────────────── Gyms ─────────────────────────────
+  /api/gyms:
+    get:
+      tags: [Gyms]
+      operationId: listGyms
+      summary: List gyms
+      description: Ordered by name. `city` matches exactly, `name` matches any part; both ignore case.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: city
+          in: query
+          schema: { type: string, maxLength: 60 }
+          example: Vilnius
+        - name: name
+          in: query
+          schema: { type: string, maxLength: 100 }
+          example: zona
+      responses:
+        '200':
+          description: One page of gyms. Example for `GET /api/gyms?city=Vilnius`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GymPage' }
+              example:
+                items:
+                  - id: 1
+                    name: Akmenų Siena
+                    city: Vilnius
+                    address: Savanorių pr. 178, Vilnius
+                    description: Didžiausia boulderingo salė Vilniuje su 450 m² laipiojimo ploto.
+                    openingHours: I-V 07:00-23:00, VI-VII 09:00-21:00
+                    imageUrl: https://cdn.boulderlog.lt/gyms/akmenu-siena.jpg
+                    createdAt: '2024-09-01T08:00:00Z'
+                    routeCount: 4
+                    links:
+                      - { href: /api/gyms/1, rel: self, method: GET }
+                      - { href: /api/gyms/1, rel: update, method: PUT }
+                      - { href: /api/gyms/1, rel: delete, method: DELETE }
+                      - { href: /api/gyms/1/routes, rel: routes, method: GET }
+                      - { href: /api/gyms, rel: collection, method: GET }
+                  - id: 2
+                    name: Granito Zona
+                    city: Vilnius
+                    address: Žirmūnų g. 68, Vilnius
+                    description: Nedidelė salė su stipriu overhang sektoriumi ir campus board'u.
+                    openingHours: I-V 10:00-22:00, VI-VII 11:00-20:00
+                    imageUrl: https://cdn.boulderlog.lt/gyms/granito-zona.jpg
+                    createdAt: '2024-09-01T08:00:00Z'
+                    routeCount: 2
+                    links:
+                      - { href: /api/gyms/2, rel: self, method: GET }
+                      - { href: /api/gyms/2, rel: update, method: PUT }
+                      - { href: /api/gyms/2, rel: delete, method: DELETE }
+                      - { href: /api/gyms/2/routes, rel: routes, method: GET }
+                      - { href: /api/gyms, rel: collection, method: GET }
+                page: 1
+                pageSize: 20
+                totalItems: 2
+                totalPages: 1
+                links:
+                  - { href: '/api/gyms?city=Vilnius&page=1&pageSize=20', rel: self, method: GET }
+                  - { href: '/api/gyms?city=Vilnius&page=1&pageSize=20', rel: first, method: GET }
+                  - { href: '/api/gyms?city=Vilnius&page=1&pageSize=20', rel: last, method: GET }
+        '400':
+          description: A query parameter is out of range, e.g. `pageSize=500`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.1
+                title: One or more validation errors occurred.
+                status: 400
+                errors:
+                  PageSize: [The field PageSize must be between 1 and 100.]
+    post:
+      tags: [Gyms]
+      operationId: createGym
+      summary: Create a gym (admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GymInput' }
+            example:
+              name: Kopų Boulderis
+              city: Palanga
+              address: Vytauto g. 45, Palanga
+              description: Vasaros salė prie jūros su trimis plokštumos sektoriais.
+              openingHours: I-VII 10:00-21:00
+              imageUrl: https://cdn.boulderlog.lt/gyms/kopu-boulderis.jpg
+      responses:
+        '201':
+          description: Gym created. `Location` points to it.
+          headers:
+            Location:
+              schema: { type: string }
+              example: https://boulderlog-api.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io/api/gyms/6
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Gym' }
+              example:
+                id: 6
+                name: Kopų Boulderis
+                city: Palanga
+                address: Vytauto g. 45, Palanga
+                description: Vasaros salė prie jūros su trimis plokštumos sektoriais.
+                openingHours: I-VII 10:00-21:00
+                imageUrl: https://cdn.boulderlog.lt/gyms/kopu-boulderis.jpg
+                createdAt: '2026-12-15T10:05:12Z'
+                routeCount: 0
+                links:
+                  - { href: /api/gyms/6, rel: self, method: GET }
+                  - { href: /api/gyms/6, rel: update, method: PUT }
+                  - { href: /api/gyms/6, rel: delete, method: DELETE }
+                  - { href: /api/gyms/6/routes, rel: routes, method: GET }
+                  - { href: /api/gyms, rel: collection, method: GET }
+        '400':
+          description: Missing or invalid fields, e.g. a one-letter name.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.1
+                title: One or more validation errors occurred.
+                status: 400
+                errors:
+                  Name: [The field Name must be a string with a minimum length of 2 and a maximum length of 100.]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+
+  /api/gyms/{gymId}:
+    parameters:
+      - $ref: '#/components/parameters/GymId'
+    get:
+      tags: [Gyms]
+      operationId: getGym
+      summary: Get one gym
+      responses:
+        '200':
+          description: The gym, with the number of its routes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Gym' }
+              example:
+                id: 1
+                name: Akmenų Siena
+                city: Vilnius
+                address: Savanorių pr. 178, Vilnius
+                description: Didžiausia boulderingo salė Vilniuje su 450 m² laipiojimo ploto.
+                openingHours: I-V 07:00-23:00, VI-VII 09:00-21:00
+                imageUrl: https://cdn.boulderlog.lt/gyms/akmenu-siena.jpg
+                createdAt: '2024-09-01T08:00:00Z'
+                routeCount: 4
+                links:
+                  - { href: /api/gyms/1, rel: self, method: GET }
+                  - { href: /api/gyms/1, rel: update, method: PUT }
+                  - { href: /api/gyms/1, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes, rel: routes, method: GET }
+                  - { href: /api/gyms, rel: collection, method: GET }
+        '404':
+          $ref: '#/components/responses/GymNotFound'
+    put:
+      tags: [Gyms]
+      operationId: updateGym
+      summary: Replace a gym's fields (admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GymInput' }
+            example:
+              name: Akmenų Siena
+              city: Vilnius
+              address: Savanorių pr. 178, Vilnius
+              description: Didžiausia boulderingo salė Vilniuje su 450 m² laipiojimo ploto ir nauju vaikų sektoriumi.
+              openingHours: I-V 07:00-23:00, VI-VII 08:00-22:00
+              imageUrl: https://cdn.boulderlog.lt/gyms/akmenu-siena.jpg
+      responses:
+        '200':
+          description: The updated gym.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Gym' }
+              example:
+                id: 1
+                name: Akmenų Siena
+                city: Vilnius
+                address: Savanorių pr. 178, Vilnius
+                description: Didžiausia boulderingo salė Vilniuje su 450 m² laipiojimo ploto ir nauju vaikų sektoriumi.
+                openingHours: I-V 07:00-23:00, VI-VII 08:00-22:00
+                imageUrl: https://cdn.boulderlog.lt/gyms/akmenu-siena.jpg
+                createdAt: '2024-09-01T08:00:00Z'
+                routeCount: 4
+                links:
+                  - { href: /api/gyms/1, rel: self, method: GET }
+                  - { href: /api/gyms/1, rel: update, method: PUT }
+                  - { href: /api/gyms/1, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes, rel: routes, method: GET }
+                  - { href: /api/gyms, rel: collection, method: GET }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+        '404':
+          $ref: '#/components/responses/GymNotFound'
+    delete:
+      tags: [Gyms]
+      operationId: deleteGym
+      summary: Delete a gym with its routes and their ascents (admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted. No body.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+        '404':
+          $ref: '#/components/responses/GymNotFound'
+
+  # ───────────────────────────── Routes ─────────────────────────────
+  /api/gyms/{gymId}/routes:
+    parameters:
+      - $ref: '#/components/parameters/GymId'
+    get:
+      tags: [Routes]
+      operationId: listRoutes
+      summary: List the routes of a gym
+      description: Ordered by grade, then name. `sector` and `holdColour` match exactly, ignoring case.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: grade
+          in: query
+          description: Exact V-grade.
+          schema: { type: integer, minimum: 0, maximum: 12 }
+        - name: minGrade
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 12 }
+          example: 5
+        - name: maxGrade
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 12 }
+        - name: sector
+          in: query
+          schema: { type: string, maxLength: 60 }
+          example: Overhang
+        - name: holdColour
+          in: query
+          schema: { type: string, maxLength: 30 }
+          example: red
+        - name: isActive
+          in: query
+          description: '`true` = still on the wall, `false` = stripped.'
+          schema: { type: boolean }
+          example: true
+      responses:
+        '200':
+          description: One page of routes. Example for `GET /api/gyms/1/routes?minGrade=5&isActive=true`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoutePage' }
+              example:
+                items:
+                  - id: 1
+                    gymId: 1
+                    gymName: Akmenų Siena
+                    setterId: 1
+                    setterName: Marius Jankauskas
+                    name: Perkūno Kirtis
+                    grade: 6
+                    sector: Overhang
+                    holdColour: red
+                    description: Galingas startas nuo dviejų crimp'ų, raktinis judesys į dinamišką pagriebimą.
+                    setDate: '2025-09-05'
+                    strippedDate: null
+                    isActive: true
+                    ascentCount: 2
+                    links:
+                      - { href: /api/gyms/1/routes/1, rel: self, method: GET }
+                      - { href: /api/gyms/1/routes/1, rel: update, method: PUT }
+                      - { href: /api/gyms/1/routes/1, rel: delete, method: DELETE }
+                      - { href: /api/gyms/1/routes/1/ascents, rel: ascents, method: GET }
+                      - { href: /api/gyms/1, rel: gym, method: GET }
+                      - { href: /api/gyms/1/routes, rel: collection, method: GET }
+                  - id: 3
+                    gymId: 1
+                    gymName: Akmenų Siena
+                    setterId: 4
+                    setterName: Rūta Sabaliauskaitė
+                    name: Vilko Dantys
+                    grade: 8
+                    sector: Cave
+                    holdColour: black
+                    description: 'Salės projektas: heel hook urve ir ilgas judesys į slopery top''ą.'
+                    setDate: '2025-08-20'
+                    strippedDate: null
+                    isActive: true
+                    ascentCount: 2
+                    links:
+                      - { href: /api/gyms/1/routes/3, rel: self, method: GET }
+                      - { href: /api/gyms/1/routes/3, rel: update, method: PUT }
+                      - { href: /api/gyms/1/routes/3, rel: delete, method: DELETE }
+                      - { href: /api/gyms/1/routes/3/ascents, rel: ascents, method: GET }
+                      - { href: /api/gyms/1, rel: gym, method: GET }
+                      - { href: /api/gyms/1/routes, rel: collection, method: GET }
+                page: 1
+                pageSize: 20
+                totalItems: 2
+                totalPages: 1
+                links:
+                  - { href: '/api/gyms/1/routes?minGrade=5&isActive=true&page=1&pageSize=20', rel: self, method: GET }
+                  - { href: '/api/gyms/1/routes?minGrade=5&isActive=true&page=1&pageSize=20', rel: first, method: GET }
+                  - { href: '/api/gyms/1/routes?minGrade=5&isActive=true&page=1&pageSize=20', rel: last, method: GET }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/GymNotFound'
+    post:
+      tags: [Routes]
+      operationId: createRoute
+      summary: Set a new route in a gym (setter, admin)
+      description: The setter is the signed-in user (`sub` claim). A `setterId` in the body is ignored.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteInput' }
+            example:
+              name: Ledo Pirštai
+              grade: 5
+              sector: Vertical
+              holdColour: blue
+              description: Mažos briaunelės ir tikslus kojų darbas viršuje.
+              setDate: '2026-12-14'
+              strippedDate: null
+              isActive: true
+      responses:
+        '201':
+          description: Route created. `Location` points to it.
+          headers:
+            Location:
+              schema: { type: string }
+              example: https://boulderlog-api.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io/api/gyms/1/routes/13
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Route' }
+              example:
+                id: 13
+                gymId: 1
+                gymName: Akmenų Siena
+                setterId: 1
+                setterName: Marius Jankauskas
+                name: Ledo Pirštai
+                grade: 5
+                sector: Vertical
+                holdColour: blue
+                description: Mažos briaunelės ir tikslus kojų darbas viršuje.
+                setDate: '2026-12-14'
+                strippedDate: null
+                isActive: true
+                ascentCount: 0
+                links:
+                  - { href: /api/gyms/1/routes/13, rel: self, method: GET }
+                  - { href: /api/gyms/1/routes/13, rel: update, method: PUT }
+                  - { href: /api/gyms/1/routes/13, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes/13/ascents, rel: ascents, method: GET }
+                  - { href: /api/gyms/1, rel: gym, method: GET }
+                  - { href: /api/gyms/1/routes, rel: collection, method: GET }
+        '400':
+          description: Missing or invalid fields, e.g. `grade` outside 0–12.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.1
+                title: One or more validation errors occurred.
+                status: 400
+                errors:
+                  Grade: [The field Grade must be between 0 and 12.]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+        '404':
+          $ref: '#/components/responses/GymNotFound'
+        '409':
+          $ref: '#/components/responses/RouteNameTaken'
+        '422':
+          description: The dates contradict each other.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc4918#section-11.2
+                title: Unprocessable entity
+                status: 422
+                detail: strippedDate cannot be earlier than setDate.
+
+  /api/gyms/{gymId}/routes/{routeId}:
+    parameters:
+      - $ref: '#/components/parameters/GymId'
+      - $ref: '#/components/parameters/RouteId'
+    get:
+      tags: [Routes]
+      operationId: getRoute
+      summary: Get one route
+      responses:
+        '200':
+          description: The route, with the names of its gym and setter and the number of ascents.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Route' }
+              example:
+                id: 2
+                gymId: 1
+                gymName: Akmenų Siena
+                setterId: 1
+                setterName: Marius Jankauskas
+                name: Smėlio Laikrodis
+                grade: 3
+                sector: Slab
+                holdColour: yellow
+                description: Techninė plokštuma, viskas ant kojų tikslumo.
+                setDate: '2025-09-05'
+                strippedDate: null
+                isActive: true
+                ascentCount: 1
+                links:
+                  - { href: /api/gyms/1/routes/2, rel: self, method: GET }
+                  - { href: /api/gyms/1/routes/2, rel: update, method: PUT }
+                  - { href: /api/gyms/1/routes/2, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes/2/ascents, rel: ascents, method: GET }
+                  - { href: /api/gyms/1, rel: gym, method: GET }
+                  - { href: /api/gyms/1/routes, rel: collection, method: GET }
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+    put:
+      tags: [Routes]
+      operationId: updateRoute
+      summary: Replace a route's fields (its setter, or an admin)
+      description: |
+        A setter can only change routes they set; the setter itself cannot be changed.
+        Stripping a route = `isActive: false` with a `strippedDate`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteInput' }
+            example:
+              name: Smėlio Laikrodis
+              grade: 3
+              sector: Slab
+              holdColour: yellow
+              description: Techninė plokštuma, viskas ant kojų tikslumo.
+              setDate: '2025-09-05'
+              strippedDate: '2025-10-01'
+              isActive: false
+      responses:
+        '200':
+          description: The updated route.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Route' }
+              example:
+                id: 2
+                gymId: 1
+                gymName: Akmenų Siena
+                setterId: 1
+                setterName: Marius Jankauskas
+                name: Smėlio Laikrodis
+                grade: 3
+                sector: Slab
+                holdColour: yellow
+                description: Techninė plokštuma, viskas ant kojų tikslumo.
+                setDate: '2025-09-05'
+                strippedDate: '2025-10-01'
+                isActive: false
+                ascentCount: 1
+                links:
+                  - { href: /api/gyms/1/routes/2, rel: self, method: GET }
+                  - { href: /api/gyms/1/routes/2, rel: update, method: PUT }
+                  - { href: /api/gyms/1/routes/2, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes/2/ascents, rel: ascents, method: GET }
+                  - { href: /api/gyms/1, rel: gym, method: GET }
+                  - { href: /api/gyms/1/routes, rel: collection, method: GET }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is a setter, but not this route's setter (or a climber).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.4
+                title: Forbidden
+                status: 403
+                detail: Only the route's setter or an admin can change it.
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          $ref: '#/components/responses/RouteNameTaken'
+        '422':
+          description: The new dates contradict each other or ascents already logged on the route.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc4918#section-11.2
+                title: Unprocessable entity
+                status: 422
+                detail: setDate cannot be later than an ascent already logged on this route.
+    delete:
+      tags: [Routes]
+      operationId: deleteRoute
+      summary: Delete a route with its ascents (its setter, or an admin)
+      description: |
+        A setter cannot delete a route that other climbers have logged (`409`); they strip it
+        instead. An admin can delete any route.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted. No body.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not this route's setter and not an admin.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.4
+                title: Forbidden
+                status: 403
+                detail: Only the route's setter or an admin can delete it.
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          description: The setter tried to delete a route other climbers have logged.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.10
+                title: Conflict
+                status: 409
+                detail: 'Other climbers have logged ascents on this route. Strip it instead (isActive: false).'
+
+  # ───────────────────────────── Ascents ─────────────────────────────
+  /api/gyms/{gymId}/routes/{routeId}/ascents:
+    parameters:
+      - $ref: '#/components/parameters/GymId'
+      - $ref: '#/components/parameters/RouteId'
+    get:
+      tags: [Ascents]
+      operationId: listAscents
+      summary: List the ascents of a route
+      description: |
+        The hierarchical method across all three objects. Newest first.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: style
+          in: query
+          schema: { $ref: '#/components/schemas/AscentStyle' }
+        - name: userId
+          in: query
+          description: Only this climber's ascents.
+          schema: { type: integer }
+        - name: from
+          in: query
+          description: On or after this date.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: On or before this date.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: One page of ascents. Example for `GET /api/gyms/1/routes/1/ascents`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AscentPage' }
+              example:
+                items:
+                  - id: 2
+                    routeId: 1
+                    routeName: Perkūno Kirtis
+                    routeGrade: 6
+                    gymId: 1
+                    gymName: Akmenų Siena
+                    userId: 3
+                    userName: Tomas Urbonas
+                    attempts: 1
+                    style: flash
+                    date: '2025-09-10'
+                    personalGrade: 5
+                    comment: Mačiau Eglės seką, todėl praėjau iš pirmo karto.
+                    links:
+                      - { href: /api/gyms/1/routes/1/ascents/2, rel: self, method: GET }
+                      - { href: /api/gyms/1/routes/1/ascents/2, rel: update, method: PUT }
+                      - { href: /api/gyms/1/routes/1/ascents/2, rel: delete, method: DELETE }
+                      - { href: /api/gyms/1/routes/1, rel: route, method: GET }
+                      - { href: /api/users/3/profile, rel: climber, method: GET }
+                      - { href: /api/gyms/1/routes/1/ascents, rel: collection, method: GET }
+                  - id: 1
+                    routeId: 1
+                    routeName: Perkūno Kirtis
+                    routeGrade: 6
+                    gymId: 1
+                    gymName: Akmenų Siena
+                    userId: 2
+                    userName: Eglė Petraitytė
+                    attempts: 4
+                    style: top
+                    date: '2025-09-08'
+                    personalGrade: 6
+                    comment: Raktinis judesys pavyko tik pakeitus kojos poziciją į dešinę.
+                    links:
+                      - { href: /api/gyms/1/routes/1/ascents/1, rel: self, method: GET }
+                      - { href: /api/gyms/1/routes/1/ascents/1, rel: update, method: PUT }
+                      - { href: /api/gyms/1/routes/1/ascents/1, rel: delete, method: DELETE }
+                      - { href: /api/gyms/1/routes/1, rel: route, method: GET }
+                      - { href: /api/users/2/profile, rel: climber, method: GET }
+                      - { href: /api/gyms/1/routes/1/ascents, rel: collection, method: GET }
+                page: 1
+                pageSize: 20
+                totalItems: 2
+                totalPages: 1
+                links:
+                  - { href: '/api/gyms/1/routes/1/ascents?page=1&pageSize=20', rel: self, method: GET }
+                  - { href: '/api/gyms/1/routes/1/ascents?page=1&pageSize=20', rel: first, method: GET }
+                  - { href: '/api/gyms/1/routes/1/ascents?page=1&pageSize=20', rel: last, method: GET }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+    post:
+      tags: [Ascents]
+      operationId: createAscent
+      summary: Log an ascent (any signed-in user)
+      description: The climber is the signed-in user (`sub` claim). A `userId` in the body is ignored.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AscentInput' }
+            example:
+              attempts: 2
+              style: top
+              date: '2025-09-20'
+              personalGrade: 3
+              comment: Antru bandymu, kai pasitikėjau kojomis.
+      responses:
+        '201':
+          description: Ascent logged. `Location` points to it.
+          headers:
+            Location:
+              schema: { type: string }
+              example: https://boulderlog-api.redmeadow-02d4c2e0.polandcentral.azurecontainerapps.io/api/gyms/1/routes/2/ascents/13
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ascent' }
+              example:
+                id: 13
+                routeId: 2
+                routeName: Smėlio Laikrodis
+                routeGrade: 3
+                gymId: 1
+                gymName: Akmenų Siena
+                userId: 3
+                userName: Tomas Urbonas
+                attempts: 2
+                style: top
+                date: '2025-09-20'
+                personalGrade: 3
+                comment: Antru bandymu, kai pasitikėjau kojomis.
+                links:
+                  - { href: /api/gyms/1/routes/2/ascents/13, rel: self, method: GET }
+                  - { href: /api/gyms/1/routes/2/ascents/13, rel: update, method: PUT }
+                  - { href: /api/gyms/1/routes/2/ascents/13, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes/2, rel: route, method: GET }
+                  - { href: /api/users/3/profile, rel: climber, method: GET }
+                  - { href: /api/gyms/1/routes/2/ascents, rel: collection, method: GET }
+        '400':
+          description: Missing or invalid fields, e.g. an unknown `style`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ValidationProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.1
+                title: One or more validation errors occurred.
+                status: 400
+                errors:
+                  Attempts: [The field Attempts must be between 1 and 500.]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '422':
+          $ref: '#/components/responses/AscentRuleBroken'
+
+  /api/gyms/{gymId}/routes/{routeId}/ascents/{ascentId}:
+    parameters:
+      - $ref: '#/components/parameters/GymId'
+      - $ref: '#/components/parameters/RouteId'
+      - $ref: '#/components/parameters/AscentId'
+    get:
+      tags: [Ascents]
+      operationId: getAscent
+      summary: Get one ascent
+      responses:
+        '200':
+          description: The ascent, with its route, gym and climber names.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ascent' }
+              example:
+                id: 3
+                routeId: 2
+                routeName: Smėlio Laikrodis
+                routeGrade: 3
+                gymId: 1
+                gymName: Akmenų Siena
+                userId: 2
+                userName: Eglė Petraitytė
+                attempts: 1
+                style: flash
+                date: '2025-09-08'
+                personalGrade: 3
+                comment: Plokštuma kaip visada - lėtai ir ant kojų.
+                links:
+                  - { href: /api/gyms/1/routes/2/ascents/3, rel: self, method: GET }
+                  - { href: /api/gyms/1/routes/2/ascents/3, rel: update, method: PUT }
+                  - { href: /api/gyms/1/routes/2/ascents/3, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes/2, rel: route, method: GET }
+                  - { href: /api/users/2/profile, rel: climber, method: GET }
+                  - { href: /api/gyms/1/routes/2/ascents, rel: collection, method: GET }
+        '404':
+          $ref: '#/components/responses/AscentNotFound'
+    put:
+      tags: [Ascents]
+      operationId: updateAscent
+      summary: Replace an ascent's fields (its climber, or an admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AscentInput' }
+            example:
+              attempts: 1
+              style: flash
+              date: '2025-09-08'
+              personalGrade: 4
+              comment: Plokštuma kaip visada - lėtai ir ant kojų. Vis dėlto V4.
+      responses:
+        '200':
+          description: The updated ascent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ascent' }
+              example:
+                id: 3
+                routeId: 2
+                routeName: Smėlio Laikrodis
+                routeGrade: 3
+                gymId: 1
+                gymName: Akmenų Siena
+                userId: 2
+                userName: Eglė Petraitytė
+                attempts: 1
+                style: flash
+                date: '2025-09-08'
+                personalGrade: 4
+                comment: Plokštuma kaip visada - lėtai ir ant kojų. Vis dėlto V4.
+                links:
+                  - { href: /api/gyms/1/routes/2/ascents/3, rel: self, method: GET }
+                  - { href: /api/gyms/1/routes/2/ascents/3, rel: update, method: PUT }
+                  - { href: /api/gyms/1/routes/2/ascents/3, rel: delete, method: DELETE }
+                  - { href: /api/gyms/1/routes/2, rel: route, method: GET }
+                  - { href: /api/users/2/profile, rel: climber, method: GET }
+                  - { href: /api/gyms/1/routes/2/ascents, rel: collection, method: GET }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The ascent belongs to another climber and the caller is not an admin.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.4
+                title: Forbidden
+                status: 403
+                detail: Only the climber who logged this ascent or an admin can change it.
+        '404':
+          $ref: '#/components/responses/AscentNotFound'
+        '422':
+          $ref: '#/components/responses/AscentRuleBroken'
+    delete:
+      tags: [Ascents]
+      operationId: deleteAscent
+      summary: Delete an ascent (its climber, or an admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted. No body. Deleting the same ascent again is `404`.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The ascent belongs to another climber and the caller is not an admin.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.4
+                title: Forbidden
+                status: 403
+                detail: Only the climber who logged this ascent or an admin can delete it.
+        '404':
+          $ref: '#/components/responses/AscentNotFound'
+
+  # ───────────────────────────── Users ─────────────────────────────
+  /api/users/{userId}/profile:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: integer }
+        example: 2
+    get:
+      tags: [Users]
+      operationId: getProfile
+      summary: A climber's profile (composite resource)
+      description: |
+        Built from four entities: the user, their ascents, the routes of those ascents and
+        the gyms of those routes. `gradeDistribution` maps a V-grade to the number of
+        completed ascents (flash or top); zones do not count as sends.
+        `recentAscents` holds the five newest.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The profile. Example for `GET /api/users/2/profile`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example:
+                userId: 2
+                username: egle.p
+                fullName: Eglė Petraitytė
+                role: climber
+                memberSince: '2024-09-01T08:00:00Z'
+                stats:
+                  totalAscents: 5
+                  flashes: 2
+                  tops: 2
+                  zones: 1
+                  routesLogged: 5
+                  gymsVisited: 3
+                  routesSet: 0
+                  hardestGrade: 6
+                  lastAscentDate: '2025-09-18'
+                  gradeDistribution: { '6': 1, '5': 1, '3': 1, '2': 1 }
+                recentAscents:
+                  - ascentId: 7
+                    date: '2025-09-18'
+                    style: flash
+                    attempts: 1
+                    routeId: 6
+                    routeName: Pilkas Rytas
+                    grade: 2
+                    gymId: 2
+                    gymName: Granito Zona
+                    links:
+                      - { href: /api/gyms/2/routes/6/ascents/7, rel: self, method: GET }
+                      - { href: /api/gyms/2/routes/6/ascents/7, rel: update, method: PUT }
+                      - { href: /api/gyms/2/routes/6/ascents/7, rel: delete, method: DELETE }
+                      - { href: /api/gyms/2/routes/6, rel: route, method: GET }
+                      - { href: /api/users/2/profile, rel: climber, method: GET }
+                      - { href: /api/gyms/2/routes/6/ascents, rel: collection, method: GET }
+                  - ascentId: 5
+                    date: '2025-09-15'
+                    style: zone
+                    attempts: 9
+                    routeId: 3
+                    routeName: Vilko Dantys
+                    grade: 8
+                    gymId: 1
+                    gymName: Akmenų Siena
+                    links:
+                      - { href: /api/gyms/1/routes/3/ascents/5, rel: self, method: GET }
+                      - { href: /api/gyms/1/routes/3/ascents/5, rel: update, method: PUT }
+                      - { href: /api/gyms/1/routes/3/ascents/5, rel: delete, method: DELETE }
+                      - { href: /api/gyms/1/routes/3, rel: route, method: GET }
+                      - { href: /api/users/2/profile, rel: climber, method: GET }
+                      - { href: /api/gyms/1/routes/3/ascents, rel: collection, method: GET }
+                links:
+                  - { href: /api/users/2/profile, rel: self, method: GET }
+                  - { href: /api/gyms, rel: gyms, method: GET }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No user with this id.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: https://tools.ietf.org/html/rfc9110#section-15.5.5
+                title: Not found
+                status: 404
+                detail: User 99 does not exist.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The `accessToken` from `POST /api/auth/login` or `POST /api/auth/refresh`.
+
+  parameters:
+    GymId:
+      name: gymId
+      in: path
+      required: true
+      schema: { type: integer }
+      example: 1
+    RouteId:
+      name: routeId
+      in: path
+      required: true
+      description: Must belong to the gym in the path, otherwise `404`.
+      schema: { type: integer }
+      example: 2
+    AscentId:
+      name: ascentId
+      in: path
+      required: true
+      description: Must belong to the route in the path, otherwise `404`.
+      schema: { type: integer }
+      example: 3
+    Page:
+      name: page
+      in: query
+      description: 1-based. A page past the last one returns an empty `items`.
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    ValidationError:
+      description: The request body or a query parameter is malformed, missing or out of range.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ValidationProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc9110#section-15.5.1
+            title: One or more validation errors occurred.
+            status: 400
+            errors:
+              Name: [The Name field is required.]
+    Unauthorized:
+      description: No access token, or a malformed, expired or wrongly signed one.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+          example: Bearer error="invalid_token", error_description="The token expired at '12/15/2026 10:15:00'"
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc9110#section-15.5.2
+            title: Unauthorized
+            status: 401
+    ForbiddenRole:
+      description: The token is valid, but the caller's role is not allowed here.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc9110#section-15.5.4
+            title: Forbidden
+            status: 403
+    GymNotFound:
+      description: No gym with this id.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc9110#section-15.5.5
+            title: Not found
+            status: 404
+            detail: Gym 99 does not exist.
+    RouteNotFound:
+      description: The gym does not exist, or the route does not exist in this gym.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc9110#section-15.5.5
+            title: Not found
+            status: 404
+            detail: Route 5 does not exist in gym 1.
+    AscentNotFound:
+      description: The gym or route in the path does not exist, or the ascent does not exist on this route.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc9110#section-15.5.5
+            title: Not found
+            status: 404
+            detail: Ascent 1 does not exist on route 2.
+    RouteNameTaken:
+      description: The gym already has a route with this name.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc9110#section-15.5.10
+            title: Conflict
+            status: 409
+            detail: A resource with the same unique values already exists.
+    AscentRuleBroken:
+      description: |
+        A valid payload that breaks a domain rule: a flash with more than one attempt, a date
+        before the route was set, after it was stripped, or in the future.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://tools.ietf.org/html/rfc4918#section-11.2
+            title: Unprocessable entity
+            status: 422
+            detail: A flash ascent must have exactly 1 attempt.
+
+  schemas:
+    Link:
+      type: object
+      description: A hypermedia link. `href` is relative to the API root.
+      required: [href, rel, method]
+      properties:
+        href: { type: string, example: /api/gyms/1/routes }
+        rel: { type: string, example: routes }
+        method: { type: string, enum: [GET, POST, PUT, DELETE] }
+
+    ProblemDetails:
+      type: object
+      description: RFC 7807 error body.
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        traceId: { type: string, description: Request id for the server log. }
+
+    ValidationProblemDetails:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            errors:
+              type: object
+              description: Field name → messages.
+              additionalProperties:
+                type: array
+                items: { type: string }
+
+    PageMeta:
+      type: object
+      required: [page, pageSize, totalItems, totalPages, links]
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalItems: { type: integer }
+        totalPages: { type: integer }
+        links:
+          type: array
+          description: self, first, last, and prev / next when they exist.
+          items: { $ref: '#/components/schemas/Link' }
+
+    Role:
+      type: string
+      enum: [climber, setter, admin]
+
+    AscentStyle:
+      type: string
+      enum: [flash, top, zone]
+      description: '`flash` = sent first try, `top` = completed, `zone` = reached the midway hold but did not finish.'
+
+    # ── Auth ──
+    RegisterRequest:
+      type: object
+      required: [username, email, fullName, password]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 50, pattern: '^[a-zA-Z0-9._-]+$' }
+        email: { type: string, format: email, maxLength: 200 }
+        fullName: { type: string, minLength: 2, maxLength: 100 }
+        password: { type: string, minLength: 8, maxLength: 72, description: At most 72 bytes in UTF-8. }
+
+    RegisteredUser:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        email: { type: string }
+        fullName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/Link' }
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, maxLength: 50 }
+        password: { type: string, maxLength: 72 }
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string, maxLength: 100 }
+
+    TokenResponse:
+      type: object
+      properties:
+        accessToken: { type: string, description: 'JWT, HMAC-SHA256, claims sub / unique_name / role.' }
+        accessTokenExpiresAt: { type: string, format: date-time }
+        refreshToken: { type: string, description: Opaque, single-use. }
+        refreshTokenExpiresAt: { type: string, format: date-time }
+
+    # ── Gyms ──
+    GymInput:
+      type: object
+      required: [name, city, address]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        city: { type: string, minLength: 2, maxLength: 60 }
+        address: { type: string, minLength: 5, maxLength: 200 }
+        description: { type: string, maxLength: 1000, nullable: true }
+        openingHours: { type: string, maxLength: 200, nullable: true }
+        imageUrl: { type: string, format: uri, maxLength: 500, nullable: true }
+
+    Gym:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        address: { type: string }
+        description: { type: string, nullable: true }
+        openingHours: { type: string, nullable: true }
+        imageUrl: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        routeCount: { type: integer }
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/Link' }
+
+    GymPage:
+      allOf:
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Gym' }
+        - $ref: '#/components/schemas/PageMeta'
+
+    # ── Routes ──
+    RouteInput:
+      type: object
+      required: [name, grade, sector, holdColour, setDate]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100, description: Unique within the gym. }
+        grade: { type: integer, minimum: 0, maximum: 12, description: V-scale. }
+        sector: { type: string, minLength: 2, maxLength: 60 }
+        holdColour: { type: string, minLength: 2, maxLength: 30, description: Stored in lower case. }
+        description: { type: string, maxLength: 1000, nullable: true }
+        setDate: { type: string, format: date }
+        strippedDate: { type: string, format: date, nullable: true, description: Not before setDate. }
+        isActive: { type: boolean, default: true }
+
+    Route:
+      type: object
+      properties:
+        id: { type: integer }
+        gymId: { type: integer }
+        gymName: { type: string }
+        setterId: { type: integer }
+        setterName: { type: string }
+        name: { type: string }
+        grade: { type: integer }
+        sector: { type: string }
+        holdColour: { type: string }
+        description: { type: string, nullable: true }
+        setDate: { type: string, format: date }
+        strippedDate: { type: string, format: date, nullable: true }
+        isActive: { type: boolean }
+        ascentCount: { type: integer }
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/Link' }
+
+    RoutePage:
+      allOf:
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Route' }
+        - $ref: '#/components/schemas/PageMeta'
+
+    # ── Ascents ──
+    AscentInput:
+      type: object
+      required: [attempts, style, date]
+      properties:
+        attempts: { type: integer, minimum: 1, maximum: 500, description: Exactly 1 for a flash. }
+        style: { $ref: '#/components/schemas/AscentStyle' }
+        date: { type: string, format: date, description: 'Between the route''s setDate and strippedDate, not in the future.' }
+        personalGrade: { type: integer, minimum: 0, maximum: 12, nullable: true, description: The climber's own V-grade opinion. }
+        comment: { type: string, maxLength: 1000, nullable: true }
+
+    Ascent:
+      type: object
+      properties:
+        id: { type: integer }
+        routeId: { type: integer }
+        routeName: { type: string }
+        routeGrade: { type: integer }
+        gymId: { type: integer }
+        gymName: { type: string }
+        userId: { type: integer }
+        userName: { type: string }
+        attempts: { type: integer }
+        style: { $ref: '#/components/schemas/AscentStyle' }
+        date: { type: string, format: date }
+        personalGrade: { type: integer, nullable: true }
+        comment: { type: string, nullable: true }
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/Link' }
+
+    AscentPage:
+      allOf:
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Ascent' }
+        - $ref: '#/components/schemas/PageMeta'
+
+    # ── Users ──
+    UserProfile:
+      type: object
+      properties:
+        userId: { type: integer }
+        username: { type: string }
+        fullName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        memberSince: { type: string, format: date-time }
+        stats: { $ref: '#/components/schemas/ProfileStats' }
+        recentAscents:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/RecentAscent' }
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/Link' }
+
+    ProfileStats:
+      type: object
+      properties:
+        totalAscents: { type: integer }
+        flashes: { type: integer }
+        tops: { type: integer }
+        zones: { type: integer }
+        routesLogged: { type: integer }
+        gymsVisited: { type: integer }
+        routesSet: { type: integer }
+        hardestGrade: { type: integer, nullable: true, description: Hardest flash or top. }
+        lastAscentDate: { type: string, format: date, nullable: true }
+        gradeDistribution:
+          type: object
+          description: V-grade → number of completed ascents, hardest first.
+          additionalProperties: { type: integer }
+
+    RecentAscent:
+      type: object
+      properties:
+        ascentId: { type: integer }
+        date: { type: string, format: date }
+        style: { $ref: '#/components/schemas/AscentStyle' }
+        attempts: { type: integer }
+        routeId: { type: integer }
+        routeName: { type: string }
+        grade: { type: integer }
+        gymId: { type: integer }
+        gymName: { type: string }
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/Link' }
